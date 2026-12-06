@@ -26,17 +26,21 @@ declare global {
 
 /**
  * The Owner's wallet on Sepolia: the browser wallet (window.ethereum). In development only, a test key
- * from VITE_DEV_WALLET_KEY stands in, so the dashboard can be exercised without a browser extension.
+ * from VITE_DEV_WALLET_KEY stands in (on localhost), so the dashboard can be exercised without a browser
+ * extension. Vite inlines VITE_ variables: only ever put a throwaway test key there.
  */
 export type OwnerWallet = WalletClient<Transport, typeof chain, Account>;
 
 export async function connectWallet(): Promise<OwnerWallet> {
-  const devKey = import.meta.env.DEV ? (import.meta.env.VITE_DEV_WALLET_KEY as `0x${string}` | undefined) : undefined;
+  const devKey = import.meta.env.DEV && location.hostname === "localhost" ? (import.meta.env.VITE_DEV_WALLET_KEY as `0x${string}` | undefined) : undefined;
   if (devKey) return createWalletClient({ chain, transport: rpc, account: privateKeyToAccount(devKey) });
   const provider = window.ethereum;
   if (!provider) throw new Error("No browser wallet found. Install one (e.g. MetaMask) and reload.");
   const [address] = (await provider.request({ method: "eth_requestAccounts" })) as Address[];
   await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${sepolia.id.toString(16)}` }] });
+  // Another account or chain means another Owner: start over rather than sign with a stale one.
+  provider.on?.("accountsChanged", () => location.reload());
+  provider.on?.("chainChanged", () => location.reload());
   return createWalletClient({ chain, transport: custom(provider), account: address });
 }
 
@@ -46,10 +50,19 @@ export async function holderOf(name: string): Promise<Address | null> {
   return isAddressEqual(holder, zeroAddress) ? null : holder;
 }
 
-/** The Owner's Roles and Members as published in ENS. */
-export async function readRoster(ownerName: string): Promise<RosterState> {
+/**
+ * The Owner's Roles and Members as published in ENS. A Roles record that doesn't parse reads as no Roles,
+ * with `rolesProblem` saying why, so the editor can still repair it.
+ */
+export async function readRoster(ownerName: string): Promise<RosterState & { rolesProblem?: string }> {
   const owner = await texts(ownerName, ["context402-roles", "context402-members"]);
-  const roles = owner["context402-roles"] ? parseRoles(owner["context402-roles"]) : {};
+  let roles: RosterState["roles"] = {};
+  let rolesProblem: string | undefined;
+  try {
+    if (owner["context402-roles"]) roles = parseRoles(owner["context402-roles"]);
+  } catch (e) {
+    rolesProblem = `The published Roles record is invalid (${(e as Error).message}); the Gateway treats it as no Roles. Define your Roles again and save.`;
+  }
   const labels = (owner["context402-members"] ?? "").split(",").filter(Boolean);
   const members = await Promise.all(
     labels.map(async (label) => {
@@ -57,7 +70,7 @@ export async function readRoster(ownerName: string): Promise<RosterState> {
       return { label, hederaAccount: m["hedera-account"] ?? "", role: m["context402-role"] ?? "" };
     }),
   );
-  return { roles, members };
+  return { roles, members, rolesProblem };
 }
 
 async function texts(name: string, keys: string[]): Promise<Record<string, string | undefined>> {

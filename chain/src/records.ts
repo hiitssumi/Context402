@@ -88,20 +88,30 @@ function endpointTexts(e: Endpoints) {
 }
 
 function checkOwner(owner: OwnerSpec) {
-  const fail = (why: string) => {
-    throw new Error(`Owner ${owner.label}: ${why}`);
-  };
-  if (!LABEL.test(owner.label)) fail("label must be lowercase letters, digits and hyphens");
-  if (!isHederaAccount(owner.payout)) fail(`payout ${owner.payout} is not a Hedera account (0.0.n)`);
-  checkRoles(owner.roles);
-  const seen = new Set<string>();
-  for (const m of owner.members) {
-    if (!LABEL.test(m.label)) fail(`Member label ${m.label} must be lowercase letters, digits and hyphens`);
-    if (seen.has(m.label)) fail(`Member ${m.label} is listed twice`);
-    seen.add(m.label);
-    if (!isHederaAccount(m.hederaAccount)) fail(`Member ${m.label}'s account ${m.hederaAccount} is not a Hedera account`);
-    if (!Object.hasOwn(owner.roles, m.role)) fail(`Member ${m.label} has Role ${m.role}, which is not defined`);
+  const problems = [
+    ...(LABEL.test(owner.label) ? [] : ["label must be lowercase letters, digits and hyphens"]),
+    ...(isHederaAccount(owner.payout) ? [] : [`payout ${owner.payout} is not a Hedera account (0.0.n)`]),
+    ...rosterProblems(owner.roles, owner.members),
+  ];
+  if (problems.length) throw new Error(`Owner ${owner.label}: ${problems.join("; ")}`);
+}
+
+/** Everything wrong with a set of Roles and Members, in words an editor can show. */
+export function rosterProblems(roles: Roles, members: MemberSpec[]): string[] {
+  const problems: string[] = Object.keys(roles).length ? [] : ["define at least one Role"];
+  for (const [name, role] of Object.entries(roles)) {
+    if (!name.trim()) problems.push("a Role needs a name");
+    else if (role.quota !== undefined && !(Number.isInteger(role.quota) && role.quota >= 0)) problems.push(`Role "${name}": quota must be a whole number ≥ 0`);
   }
+  const seen = new Set<string>();
+  for (const m of members) {
+    if (!LABEL.test(m.label)) problems.push(`Member "${m.label}": name must be lowercase letters, digits and hyphens`);
+    if (!isHederaAccount(m.hederaAccount)) problems.push(`Member "${m.label}": "${m.hederaAccount}" is not a Hedera account (0.0.n)`);
+    if (seen.has(m.label)) problems.push(`Member "${m.label}" is listed twice`);
+    seen.add(m.label);
+    if (!Object.hasOwn(roles, m.role)) problems.push(`Member "${m.label}": Role "${m.role}" does not exist`);
+  }
+  return problems;
 }
 
 /** Parses a `context402-roles` record, throwing if it isn't a non-empty Role map. */

@@ -37,14 +37,16 @@ export function RosterPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [rolesProblem, setRolesProblem] = useState<string | undefined>();
   const [progress, setProgress] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const state = await readRoster(owner);
+      const { rolesProblem, ...state } = await readRoster(owner);
       setPublished(state);
+      setRolesProblem(rolesProblem);
       setRoles(toRows(state));
       setMembers(state.members);
     } catch (e) {
@@ -75,6 +77,11 @@ export function RosterPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
       await load();
     } catch (e) {
       setError((e as Error).message);
+      // Some writes may have landed: re-read ENS so a retry plans only what is still missing.
+      const keep = { roles, members };
+      await load();
+      setRoles(keep.roles);
+      setMembers(keep.members);
     } finally {
       setSaving(false);
     }
@@ -85,6 +92,11 @@ export function RosterPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
 
   return (
     <div className="space-y-6">
+      {rolesProblem && (
+        <Alert variant="destructive">
+          <AlertDescription>{rolesProblem}</AlertDescription>
+        </Alert>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Roles</CardTitle>

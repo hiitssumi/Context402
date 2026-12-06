@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,8 +27,7 @@ function VisibilitySelect({ value, onChange, id }: { value: Visibility; onChange
 export function SlicesPanel({ wallet, owner }: { wallet: OwnerWallet; owner: string }) {
   const [slices, setSlices] = useState<Slice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const signer = wallet.account;
-  const sign = { address: signer.address, signMessage: (a: { message: string }) => wallet.signMessage(a) };
+  const sign = useMemo(() => ({ address: wallet.account.address, signMessage: (a: { message: string }) => wallet.signMessage(a) }), [wallet]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -38,8 +37,7 @@ export function SlicesPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
     } catch (e) {
       setError((e as Error).message);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owner, wallet]);
+  }, [owner, sign]);
   useEffect(() => void load(), [load]);
 
   return (
@@ -88,12 +86,15 @@ function SliceRow({ slice, onSave }: { slice: Slice; onSave: (update: object) =>
   const [visibility, setVisibility] = useState(slice.visibility);
   const [date, setDate] = useState(toDate(slice.sourceUpdatedAt));
   const [state, setState] = useState<"idle" | "saving" | string>("idle");
-  const dirty = tags !== slice.tags.join(", ") || visibility !== slice.visibility || date !== toDate(slice.sourceUpdatedAt);
+  // A source date can be changed but not removed (the Gateway keeps the Owner's last claim).
+  const dateChanged = date !== "" && date !== toDate(slice.sourceUpdatedAt);
+  const dirty = tags !== slice.tags.join(", ") || visibility !== slice.visibility || dateChanged;
 
   async function save() {
     setState("saving");
     try {
-      await onSave({ tags: splitTags(tags), visibility, sourceUpdatedAt: fromDate(date) });
+      // Only what changed: an untouched date keeps the Owner's exact timestamp.
+      await onSave({ tags: splitTags(tags), visibility, ...(dateChanged ? { sourceUpdatedAt: fromDate(date) } : {}) });
       setState("idle");
     } catch (e) {
       setState((e as Error).message);

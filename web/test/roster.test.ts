@@ -38,8 +38,20 @@ describe("planRosterEdit", () => {
     desired.roles.intern = { tags: ["handbook", "ops"], quota: 20 };
     desired.members[1].role = "employee";
     expect(planRosterEdit(OWNER, current, desired)).toEqual([
-      { kind: "records", name: "bob.acme.context402.eth", texts: { "context402-role": "employee" } },
       { kind: "records", name: OWNER, texts: { "context402-roles": '{"employee":{"tags":["ops","hr"],"quota":100},"intern":{"tags":["handbook","ops"],"quota":20}}' } },
+      { kind: "records", name: "bob.acme.context402.eth", texts: { "context402-role": "employee" } },
+    ]);
+  });
+
+  it("writes a new Role before the Member that uses it", () => {
+    const desired = structuredClone(current);
+    desired.roles.contractor = { tags: ["ops"] };
+    desired.members.push({ label: "dan", hederaAccount: "0.0.2004", role: "contractor" });
+    expect(planRosterEdit(OWNER, current, desired).map((op) => (op.kind === "records" ? Object.keys(op.texts).join() : op.kind))).toEqual([
+      "context402-roles",
+      "create",
+      "hedera-account,context402-role",
+      "context402-members",
     ]);
   });
 
@@ -53,6 +65,7 @@ describe("planRosterEdit", () => {
 describe("rosterProblems", () => {
   it("names every problem the editor should show", () => {
     expect(rosterProblems(current)).toEqual([]);
+    expect(rosterProblems({ roles: {}, members: [] })).toEqual(["define at least one Role"]);
     expect(
       rosterProblems({
         roles: { "": { tags: [] }, ops: { tags: ["x"], quota: -2 } },

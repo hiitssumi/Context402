@@ -1,5 +1,7 @@
 # ENSv2 layout: one shared resolver, a subregistry per parent name
 
+Partly superseded by ADR-0011: onboarded Owners get their own resolver and registry; the shared resolver keeps only the root and the demo Owner.
+
 `context402.eth` lives on Sepolia ENSv2, where every name with children needs its own registry contract and records live in a `PermissionedResolver`. We deploy one `PermissionedResolver` proxy (via the ENS `VerifiableFactory`) and point the root, every Owner name and every Member name at it, and one `UserRegistry` proxy per name that has children (`context402.eth`, then each `<owner>.context402.eth`). Member names have no subregistry. The demo Owner `demo.context402.eth` and its Members are held by the builders' wallet, which also holds the root; a real Owner's name is created for the Owner's own wallet.
 
 ## Considered options

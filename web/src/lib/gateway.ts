@@ -29,17 +29,4 @@ export async function gateway<T>(signer: Signer, method: string, path: string, b
   return out as T;
 }
 
-export type Visibility = "private" | "published";
-
-/** A Slice as the Owner's dashboard sees it (no text). */
-export interface Slice {
-  id: string;
-  owner: string;
-  title: string;
-  tags: string[];
-  visibility: Visibility;
-  source: "paste" | "pdf" | "notion" | "drive";
-  sourceUrl: string | null;
-  sourceUpdatedAt: string | null;
-  demo: boolean;
-}
+export type { Slice, Visibility } from "../../../gateway/src/adapters/types";
