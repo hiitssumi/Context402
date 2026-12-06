@@ -247,3 +247,24 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Tests: 161 Gateway (8 ledger, 2 mirror contract); ledger tests mutation-checked.
 - Review fixes: settlement counted once + must be paid by the Receipt's payer; Refund/payout amounts verified against the Gateway's debit; revenue = price − sent Refund; malformed Receipts skipped; qualifying checks in parallel per payer; failed build never wipes a newer cache entry; `hashscan` in its own module.
 - Skipped: per-row links for network fees, receipts table (later), ledger paging beyond 100 messages.
+
+## #18 README + AI-use docs (branch `ticket/18-readme`)
+
+Documentation only; no code or behaviour changes.
+
+- [x] README: what it is, testnet-only warning, flow, Mermaid architecture, ENS records
+- [x] README: economic model from code/ADRs (Step prices, Capped Quote, Refund, cap hit, Owner payout, Qualifying Revenue, Query Quota, who pays network fees)
+- [x] README: honest off-chain costs (OpenCode Go inference/embeddings, Neon, hosting) and what is/isn't metered
+- [x] README: API reference, setup per package, tests, smoke script, chain demo scripts
+- [x] README: verify section with HashScan topic/account links; `/ledger`
+- [x] README: repo layout, ADR index, status/limits (single Gateway instance, in-memory quotes/quota, deploy pending, placeholder accounts)
+- [x] `docs/ai-use.md`: tools/models, work organisation, prompts/specs in repo, product LLM use, honest limits
+- [x] Relative-link check; facts checked against `context402-plan.md`, `GLOSSARY.md`, ADRs, `tasks/todo.md` and code
+- [x] Commit + push `ticket/18-readme` (no PR per instruction)
+
+### Review (#18)
+- README now covers the acceptance criteria: setup, architecture, economic model, testnet-only, HashScan links. Off-chain LLM/embedding costs are disclosed as builder-paid and not in Step prices.
+- `docs/ai-use.md` names Claude Code/Claude Opus 5.5 and OpenCode Go DeepSeek for implementation, plus the product's OpenCode Go inference/embeddings, and points at the real spec files.
+- Live ids cited: topic `0.0.11762143`, Gateway `0.0.11762141`, Outside Agent `0.0.11762142`, payout `0.0.11761657`, Members `0.0.11761655`/`0.0.11761656`, Blocky402 fee payer `0.0.7162784`, test root `demo.c402test.eth`.
+- Left out: hard-coded transaction links (no transaction ids in `tasks/todo.md`); the Gateway generates them in responses and on `/ledger`. No live public Gateway URL (deploy pending), and no mainnet claims.
+- No tests run for this ticket (Markdown only); link check passed.
