@@ -65,6 +65,19 @@ const catalogPath = `/v1/owners/${OWNER}/catalog`;
 const titles = (res: request.Response) => res.body.slices.map((s: Slice) => s.title);
 
 describe("GET /v1/owners/:ens/catalog", () => {
+  it("drops a removed Member to Outside Agent once the 60s Roster cache expires", async () => {
+    const at = async (seconds: number) => {
+      clock = (T0 + seconds) * 1000;
+      return (await signed("GET", catalogPath, employee, undefined, T0 + seconds)).body.role;
+    };
+    expect(await at(0)).toBe("employee");
+    // The Owner removes the employee Member in ENS (dashboard: drop from the list, delete its name).
+    deps.ens.set(OWNER, "context402-members", "intern");
+    deps.ens.records.delete(`employee.${OWNER}|hedera-account`);
+    expect(await at(30)).toBe("employee"); // still cached
+    expect(await at(61)).toBeNull();
+  });
+
   it("shows an unsigned caller (Outside Agent) only Published Slices and never Private titles", async () => {
     const res = await request(app).get(catalogPath);
     expect(res.status).toBe(200);

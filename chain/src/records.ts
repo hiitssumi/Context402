@@ -46,6 +46,7 @@ export interface NameRecords {
 }
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+export const isLabel = (s: string) => LABEL.test(s);
 const HEDERA_ACCOUNT = /^\d+\.\d+\.\d+$/;
 /** Stands in for a Hedera account that doesn't exist yet; read-back lists where it is still published. */
 export const PLACEHOLDER_ACCOUNT = "0.0.0";

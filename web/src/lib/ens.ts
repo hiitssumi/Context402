@@ -1,0 +1,104 @@
+// ENS on Sepolia from the browser: read an Owner's Roster, and write Roster edits signed by the Owner wallet (ADR-0011).
+import { addEnsContracts } from "@ensdomains/ensjs";
+import { getRecords, getResolver } from "@ensdomains/ensjs/public";
+import { getExpiry, getNameRegistryAddress, getOwner } from "@ensdomains/ensjs/public/v2";
+import { registryRoles as R } from "@ensdomains/ensjs/utils/v2";
+import { createSubname, deleteSubname, setRecords } from "@ensdomains/ensjs/wallet/v2";
+import { createPublicClient, createWalletClient, custom, http, isAddressEqual, zeroAddress, type Account, type Address, type EIP1193Provider, type Hash, type Transport, type WalletClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { sepolia } from "viem/chains";
+import { getChainContractAddress } from "viem/utils";
+import { memberName, parseRoles } from "../../../chain/src/records";
+import type { RosterOp, RosterState } from "./roster";
+
+const chain = addEnsContracts(sepolia);
+const rpc = http(import.meta.env.VITE_SEPOLIA_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com");
+export const publicClient = createPublicClient({ chain, transport: rpc });
+
+/** Roles the Owner keeps on each Member name it creates. */
+const MEMBER_NAME_ROLES = R.ROLE_SET_RESOLVER | R.ROLE_SET_RESOLVER_ADMIN | R.ROLE_RENEW | R.ROLE_CAN_TRANSFER_ADMIN;
+
+declare global {
+  interface Window {
+    ethereum?: EIP1193Provider;
+  }
+}
+
+/**
+ * The Owner's wallet on Sepolia: the browser wallet (window.ethereum). In development only, a test key
+ * from VITE_DEV_WALLET_KEY stands in, so the dashboard can be exercised without a browser extension.
+ */
+export type OwnerWallet = WalletClient<Transport, typeof chain, Account>;
+
+export async function connectWallet(): Promise<OwnerWallet> {
+  const devKey = import.meta.env.DEV ? (import.meta.env.VITE_DEV_WALLET_KEY as `0x${string}` | undefined) : undefined;
+  if (devKey) return createWalletClient({ chain, transport: rpc, account: privateKeyToAccount(devKey) });
+  const provider = window.ethereum;
+  if (!provider) throw new Error("No browser wallet found. Install one (e.g. MetaMask) and reload.");
+  const [address] = (await provider.request({ method: "eth_requestAccounts" })) as Address[];
+  await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${sepolia.id.toString(16)}` }] });
+  return createWalletClient({ chain, transport: custom(provider), account: address });
+}
+
+/** The wallet holding `name`, or null if nobody does. */
+export async function holderOf(name: string): Promise<Address | null> {
+  const holder = await getOwner(publicClient, { name });
+  return isAddressEqual(holder, zeroAddress) ? null : holder;
+}
+
+/** The Owner's Roles and Members as published in ENS. */
+export async function readRoster(ownerName: string): Promise<RosterState> {
+  const owner = await texts(ownerName, ["context402-roles", "context402-members"]);
+  const roles = owner["context402-roles"] ? parseRoles(owner["context402-roles"]) : {};
+  const labels = (owner["context402-members"] ?? "").split(",").filter(Boolean);
+  const members = await Promise.all(
+    labels.map(async (label) => {
+      const m = await texts(memberName(ownerName, label), ["hedera-account", "context402-role"]);
+      return { label, hederaAccount: m["hedera-account"] ?? "", role: m["context402-role"] ?? "" };
+    }),
+  );
+  return { roles, members };
+}
+
+async function texts(name: string, keys: string[]): Promise<Record<string, string | undefined>> {
+  const records = await getRecords(publicClient, { name, texts: keys });
+  return Object.fromEntries(records.texts.map(({ key, value }) => [key, value || undefined]));
+}
+
+/** Where `ownerName`'s records and children live: its resolver and its UserRegistry. */
+export async function ownerContracts(ownerName: string) {
+  const [ownerLabel, rootLabel] = ownerName.split(".");
+  const rootRegistry = await getNameRegistryAddress(publicClient, { registryAddress: getChainContractAddress({ chain, contract: "ensRegistry" }), label: rootLabel });
+  const [registry, resolver] = await Promise.all([
+    getNameRegistryAddress(publicClient, { registryAddress: rootRegistry, label: ownerLabel }),
+    getResolver(publicClient, { name: ownerName }),
+  ]);
+  if (isAddressEqual(registry, zeroAddress) || !resolver) throw new Error(`${ownerName} has no resolver or registry; it needs onboarding`);
+  // getExpiry reads the first label from the registry it is given (default: the .eth registry), so name the root's.
+  const expiry = await getExpiry(publicClient, { name: ownerName, registryAddress: rootRegistry });
+  return { registry, resolver, expiry };
+}
+
+/** Sends one Roster edit, signed by the Owner wallet, and waits for it to land. */
+export async function sendRosterOp(wallet: OwnerWallet, op: RosterOp, where: { registry: Address; resolver: Address; expiry: bigint }) {
+  let hash: Hash;
+  if (op.kind === "create") {
+    hash = await createSubname(wallet, {
+      registryAddress: where.registry,
+      label: op.label,
+      owner: wallet.account.address,
+      subregistryAddress: zeroAddress,
+      resolverAddress: where.resolver,
+      roleBitmap: MEMBER_NAME_ROLES,
+      expires: where.expiry,
+    });
+  } else if (op.kind === "delete") {
+    hash = await deleteSubname(wallet, { registryAddress: where.registry, label: op.label });
+  } else {
+    const texts = Object.entries(op.texts).map(([key, value]) => ({ key, value }));
+    hash = await setRecords(wallet, { name: op.name, resolverAddress: where.resolver, texts });
+  }
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
+  return hash;
+}

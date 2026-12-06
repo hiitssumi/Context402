@@ -158,3 +158,15 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 - Tests: 105 Gateway, Go chunk/inference/migrations green.
 - Review fixes: replayed signed request → 401 (HCS spend), sliceIds ≤50 UUIDs (public topic), catalog returns listing fields only (no sourceUrl), Roster cache ≤1000 Owners, ≤100 Members read, mirror cache ≤10k, HashScan link = `/transaction/<mirror tx id>` (no per-message page), ADR renumbered 0010.
 - Skipped: rate limiting (deploy #7), rejections DB row (with #6 receipts), shared replay guard for Owner routes (idempotent writes, ADR-0004), adapters throwing UpstreamError themselves, shared key parser across chain/gateway packages.
+
+## #13 Owner dashboard and Roles/Roster editor (branch `ticket/13-owner-dashboard`)
+
+Seams: Gateway HTTP API (supertest + fakes) for Slices; `web/` lib tests for signing and Roster edits; live check on Sepolia with a test Owner.
+
+- [x] ADR-0011: web dashboard (Vite + React + shadcn, same-origin `/v1` via proxy), Owner holds its name + own resolver + registry, Roster edits are ENS txs from the Owner wallet
+- [x] Gateway tests: `GET /v1/owners/:ens/slices` (Owner-signed, only that Owner's Slices, 401/403); a removed Member loses access once the 60s Roster cache expires
+- [x] chain: `npm run onboard -- <label> <owner address>` creates `<label>.<root>` held by the Owner wallet with its own PermissionedResolver + UserRegistry (Owner holds all roles), optional Sepolia ETH for gas
+- [x] web lib (tests first): signed Gateway fetch (ADR-0004 canonical string, EIP-191), read Roster from ENS, plan Roster edits (create/delete Member names, set records)
+- [x] web UI (shadcn): connect wallet, Owner's Slices (paste upload, edit tags/visibility/source date), Roles editor (name, tags, quota), Members (add/remove), save → wallet signs ENS txs
+- [x] Verify in the browser against Sepolia + local Gateway (fakes); screenshots in PR
+- [ ] code-review, simplify, PR, merge, close #13

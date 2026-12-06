@@ -34,6 +34,29 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            gateway/package-lock.json
+      # web's tests check its request signing against the Gateway's own code.
+      - run: npm ci
+        working-directory: gateway
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npx vite build
+        working-directory: web
+
   services:
     runs-on: ubuntu-latest
     defaults:

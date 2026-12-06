@@ -3,23 +3,19 @@
 import { getAvailable, getRegisterPrice } from "@ensdomains/ensjs/public";
 import { getExpiry, getNameRegistryAddress, getOwner } from "@ensdomains/ensjs/public/v2";
 import { getNameType, randomSecret } from "@ensdomains/ensjs/utils";
-import { registryRoles as R } from "@ensdomains/ensjs/utils/v2";
 import { commitName, registerName } from "@ensdomains/ensjs/wallet";
 import { createSubname, setRecords } from "@ensdomains/ensjs/wallet/v2";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { erc20Abi, formatEther, formatUnits, isAddressEqual, parseAbi, zeroAddress, type Address } from "viem";
 import { ENS_ROOT, SEPOLIA_RPC_URL, walletKey } from "../src/config.js";
-import { confirmed, contract, deployResolver, deployUserRegistry, EnsTextReader, publicClientFor, walletClientFor } from "../src/ens.js";
+import { confirmed, contract, NAME_ROLES, deployResolver, deployUserRegistry, EnsTextReader, publicClientFor, walletClientFor } from "../src/ens.js";
 import { owners, rootSpec } from "../src/owners.js";
 import { formatReadBack, readBack } from "../src/read-back.js";
 import { memberName, ownerName, planRecords, type NameRecords } from "../src/records.js";
 
 const DURATION = 365 * 24 * 60 * 60; // one year
 const TEST_USDC_MINT = parseAbi(["function mint(address to, uint256 amount)"]);
-/** Roles the wallet keeps on each subname it creates. */
-const NAME_ROLES =
-  R.ROLE_SET_RESOLVER | R.ROLE_SET_RESOLVER_ADMIN | R.ROLE_SET_SUBREGISTRY | R.ROLE_SET_SUBREGISTRY_ADMIN | R.ROLE_RENEW | R.ROLE_RENEW_ADMIN | R.ROLE_CAN_TRANSFER_ADMIN;
 
 /** Proxies we deployed, kept so a re-run doesn't deploy them again. Public data. */
 interface Deployments {
@@ -114,7 +110,7 @@ if (!rootIsMine) {
 
 // 3. Names and text records. Subnames expire with their parent; records go one transaction per name,
 //    only for records that differ.
-async function createName(parent: string, parentRegistry: Address, label: string, subregistry: Address) {
+async function createName(parent: string, parentRegistry: Address, label: string, subregistry: Address, expires: bigint) {
   await confirmed(
     pub,
     await createSubname(wallet, {
@@ -124,7 +120,7 @@ async function createName(parent: string, parentRegistry: Address, label: string
       subregistryAddress: subregistry,
       resolverAddress: resolver,
       roleBitmap: NAME_ROLES,
-      expires: await getExpiry(pub, { name: parent }),
+      expires,
     }),
   );
   step(`created ${label}.${parent}`);
@@ -149,12 +145,14 @@ for (const owner of owners) {
     continue;
   }
   const ownerRegistry = await registryFor(owned, rootRegistry, owner.label, holder === "mine");
-  if (holder === "free") await createName(ENS_ROOT, rootRegistry, owner.label, ownerRegistry);
+  // getExpiry reads the first label from the registry it is given (default: the .eth registry), so name the parent's.
+  if (holder === "free") await createName(ENS_ROOT, rootRegistry, owner.label, ownerRegistry, await getExpiry(pub, { name: ENS_ROOT }));
+  const ownerExpiry = await getExpiry(pub, { name: owned, registryAddress: rootRegistry });
   const members = new Set<string>();
   for (const m of owner.members) {
     const name = memberName(owned, m.label);
     const memberHolder = await holderOf(name);
-    if (memberHolder === "free") await createName(owned, ownerRegistry, m.label, zeroAddress);
+    if (memberHolder === "free") await createName(owned, ownerRegistry, m.label, zeroAddress, ownerExpiry);
     if (memberHolder !== "other") members.add(name);
   }
   const [ownerRecords, ...memberRecords] = planRecords(ENS_ROOT, rootSpec, [owner]).slice(1);

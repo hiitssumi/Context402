@@ -4,7 +4,7 @@ import { permissionedResolverInitializeSnippet } from "@ensdomains/ensjs-abi/v2/
 import { proxyDeployedEventSnippet } from "@ensdomains/ensjs-abi/v2/verifiableFactory";
 import { getRecords } from "@ensdomains/ensjs/public";
 import { isNullUniversalResolverError } from "@ensdomains/ensjs/utils";
-import { RESOLVER_ALL_ROLES } from "@ensdomains/ensjs/utils/v2";
+import { registryRoles as R, RESOLVER_ALL_ROLES } from "@ensdomains/ensjs/utils/v2";
 import { deploySubregistry, deployVerifiableProxy } from "@ensdomains/ensjs/wallet/v2";
 import {
   createPublicClient,
@@ -33,6 +33,10 @@ export function walletClientFor(rpcUrl: string, key: Hex) {
   return createWalletClient({ chain, transport: http(rpcUrl), account: privateKeyToAccount(key) });
 }
 type WalletEnsClient = ReturnType<typeof walletClientFor>;
+
+/** Roles the holder of a subname gets: point it at a resolver/subregistry, renew, transfer. */
+export const NAME_ROLES =
+  R.ROLE_SET_RESOLVER | R.ROLE_SET_RESOLVER_ADMIN | R.ROLE_SET_SUBREGISTRY | R.ROLE_SET_SUBREGISTRY_ADMIN | R.ROLE_RENEW | R.ROLE_RENEW_ADMIN | R.ROLE_CAN_TRANSFER_ADMIN;
 
 /** Reads text records through the Universal Resolver; a name with no resolver reads as all unset. */
 export class EnsTextReader implements TextReader {
@@ -64,12 +68,12 @@ async function deployedProxy(pub: PublicEnsClient, hash: Hash): Promise<Address>
   return event.args.proxyAddress;
 }
 
-/** A PermissionedResolver proxy where the wallet holds every role on every name. */
-export async function deployResolver(pub: PublicEnsClient, wallet: WalletEnsClient): Promise<Address> {
+/** A PermissionedResolver proxy where `admin` (default: the wallet) holds every role on every name. */
+export async function deployResolver(pub: PublicEnsClient, wallet: WalletEnsClient, admin: Address = wallet.account.address): Promise<Address> {
   const callData = encodeFunctionData({
     abi: permissionedResolverInitializeSnippet,
     functionName: "initialize",
-    args: [[{ account: wallet.account.address, roleBitmap: RESOLVER_ALL_ROLES }], []],
+    args: [[{ account: admin, roleBitmap: RESOLVER_ALL_ROLES }], []],
   });
   const hash = await deployVerifiableProxy(wallet, {
     factoryAddress: contract("ensVerifiableFactory"),
@@ -79,11 +83,12 @@ export async function deployResolver(pub: PublicEnsClient, wallet: WalletEnsClie
   return deployedProxy(pub, hash);
 }
 
-/** A UserRegistry proxy administered by the wallet, to hold one name's children. */
-export async function deployUserRegistry(pub: PublicEnsClient, wallet: WalletEnsClient): Promise<Address> {
+/** A UserRegistry proxy administered by `admin` (default: the wallet), to hold one name's children. */
+export async function deployUserRegistry(pub: PublicEnsClient, wallet: WalletEnsClient, admin: Address = wallet.account.address): Promise<Address> {
   const hash = await deploySubregistry(wallet, {
     factoryAddress: contract("ensVerifiableFactory"),
     implAddress: contract("ensUserRegistryImpl"),
+    adminAddress: admin,
   });
   return deployedProxy(pub, hash);
 }
