@@ -163,10 +163,16 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 
 x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer from /supported), `@x402/core` + `@x402/hedera` 2.32.0. Per-request amount → 402 built by hand (core server + facilitator client), not middleware.
 
-- [ ] ADR-0011: Capped Quote = x402 `exact` requirements built per request; quotes in Gateway memory (120s, single use, bound to account + body hash); verify → Chunk search → settle → HCS Receipt; payTo = Gateway account
-- [ ] Facilitator adapter: `requirements(amount, extra)`, `verify`, `settle` (payer + mirror-form tx id); fake
-- [ ] Seam tests first: 402 quote (tinybars, 120s, account), paid → chunks + citations + Receipt payload + HashScan links, expiry, other-account quote, payer ≠ signer, reuse, body change, bad header 400, Access Check before payment, settle failure, HCS failure
-- [ ] `POST /v1/chunks` paid path; Chunk fetch = 0.01 ℏ (1_000_000 tinybars)
-- [ ] Real adapter (x402ResourceServer + HTTPFacilitatorClient + ExactHederaScheme), wired in main
-- [ ] Smoke script (`npm run smoke`, real keys): ENS → endpoint → signed query → 402 → pay → Chunks + Receipt; intern → 403, no payment
-- [ ] verify-backend live, code-review, simplify, PR, merge
+- [x] ADR-0011: Capped Quote = x402 `exact` requirements built per request; quotes in Gateway memory (120s, single use, bound to account + body hash); verify → Chunk search → settle → HCS Receipt; payTo = Gateway account
+- [x] Facilitator adapter: `requirements(amount, extra)`, `verify`, `settle` (payer + mirror-form tx id); fake
+- [x] Seam tests first: 402 quote (tinybars, 120s, account), paid → chunks + citations + Receipt payload + HashScan links, expiry, other-account quote, payer ≠ signer, reuse, body change, bad header 400, Access Check before payment, settle failure, HCS failure
+- [x] `POST /v1/chunks` paid path; Chunk fetch = 0.01 ℏ (1_000_000 tinybars)
+- [x] Real adapter (x402ResourceServer + HTTPFacilitatorClient + ExactHederaScheme), wired in main
+- [x] Smoke script (`npm run smoke`, real keys): ENS → endpoint → signed query → 402 → pay → Chunks + Receipt; intern → 403, no payment
+- [x] verify-backend live, code-review, simplify, PR, merge
+
+### Review (#6)
+- ACs met except the smoke's real-name run: ran on test root `demo.c402test.eth` with `GATEWAY_URL` (Gateway not deployed until #7; real `demo.context402.eth` still has `0.0.0` accounts). Live twice: 402 (1,000,000 tinybars → Gateway 0.0.8260226, 120s) → Blocky402 settle (employee −0.01ℏ, Gateway +0.01ℏ, fee by Blocky fee payer 0.0.7162784) → Chunks + citations → Receipt on HCS; intern → 403 + rejection, no 402.
+- Tests: 118 Gateway (13 paid-chunk seam tests).
+- Review fixes: settle error logged for reconciliation + 502; hits outside readable Slices dropped before settle; quote book ≤10k; quote checks moved into `quotes.take`; replay key includes payment header hash (paid retry in same second isn't a replay); ADR-0010/0011 notes (cap = price for Chunk query, single instance).
+- Simplify: shared `publish`/`hashscan` helpers, `sha256hex` from signing.ts. Skipped: TTL constant shared with adapter, settlement service, smoke/test signing helper shared, prewarming /supported.

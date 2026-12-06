@@ -93,7 +93,7 @@ describe("POST /v1/chunks: Capped Quote", () => {
 describe("POST /v1/chunks: paid", () => {
   it("returns Chunks with citations, settles once, and writes the Receipt to HCS with HashScan links", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     const res = await call(employee, body, pay(accepted));
 
     expect(res.status).toBe(200);
@@ -124,7 +124,7 @@ describe("POST /v1/chunks: paid", () => {
   it("re-quotes (402) once the quote is past 120s, without settling", async () => {
     const { accepted } = await quote(employee);
     clock += 121_000;
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     const res = await call(employee, body, pay(accepted));
     expect(res.status).toBe(402);
     expect(res.body.error).toMatch(/expired/);
@@ -134,7 +134,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("won't take another account's quote", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = intern.id;
+    deps.facilitator.payer = intern.id;
     const res = await call(intern, body, pay(accepted));
     expect(res.status).toBe(402);
     expect(res.body.error).toMatch(/another account/);
@@ -143,7 +143,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("rejects a payment from a different account than the signer", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = "0.0.7777";
+    deps.facilitator.payer = "0.0.7777";
     const res = await call(employee, body, pay(accepted));
     expect(res.status).toBe(402);
     expect(res.body.error).toMatch(/signing account/);
@@ -153,7 +153,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("uses a quote once", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     expect((await call(employee, body, pay(accepted))).status).toBe(200);
     clock += 1000;
     const again = await call(employee, body, pay(accepted));
@@ -163,7 +163,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("binds the quote to the request it priced", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     const res = await call(employee, { ...body, query: "something else", k: 50 }, pay(accepted));
     expect(res.status).toBe(402);
     expect(res.body.error).toMatch(/different request/);
@@ -172,7 +172,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("rejects a tampered amount in the payment", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     const res = await call(employee, body, pay({ ...accepted, amount: "1" }));
     expect(res.status).toBe(402);
     expect(deps.facilitator.settled).toHaveLength(0);
@@ -188,7 +188,7 @@ describe("POST /v1/chunks: paid", () => {
 
   it("returns 402 and no Chunks when settlement fails", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     deps.facilitator.settleFails = true;
     const res = await call(employee, body, pay(accepted));
     expect(res.status).toBe(402);
@@ -196,9 +196,21 @@ describe("POST /v1/chunks: paid", () => {
     expect(deps.hedera.messages).toHaveLength(0);
   });
 
+  it("answers 502 (no Chunks, no Receipt) when the facilitator can't be reached to settle", async () => {
+    const { accepted } = await quote(employee);
+    deps.facilitator.payer = employee.id;
+    deps.facilitator.settle = async () => {
+      throw new Error("timeout");
+    };
+    const res = await call(employee, body, pay(accepted));
+    expect(res.status).toBe(502);
+    expect(res.body.chunks).toBeUndefined();
+    expect(deps.hedera.messages).toHaveLength(0);
+  });
+
   it("still returns the paid Chunks (receipt null) when the HCS Receipt write fails", async () => {
     const { accepted } = await quote(employee);
-    deps.facilitator.signedBy = employee.id;
+    deps.facilitator.payer = employee.id;
     deps.hedera.failWith = new Error("HCS down");
     const res = await call(employee, body, pay(accepted));
     expect(res.status).toBe(200);

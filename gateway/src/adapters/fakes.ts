@@ -29,10 +29,8 @@ import type {
 
 export class FakeFacilitator implements Facilitator {
   payTo: HederaAccountId = "0.0.5000";
-  /** Account the fake reports as paying; null = use the account that signed the payment's transaction. */
-  payer: HederaAccountId | null = null;
-  /** Set by tests: the account whose key signed the payment (stands in for the transfer's debit). */
-  signedBy: HederaAccountId = "0.0.1001";
+  /** The account debited by the payment's transfer (the facilitator reports it as payer). */
+  payer: HederaAccountId = "0.0.1001";
   settleFails = false;
   verified: PaymentPayload[] = [];
   settled: PaymentPayload[] = [];
@@ -43,13 +41,13 @@ export class FakeFacilitator implements Facilitator {
 
   async verify(payment: PaymentPayload) {
     this.verified.push(payment);
-    return { valid: true, payer: this.payer ?? this.signedBy };
+    return { valid: true, payer: this.payer };
   }
 
   async settle(payment: PaymentPayload) {
     if (this.settleFails) return { success: false, reason: "transaction_failed" };
     this.settled.push(payment);
-    return { success: true, payer: this.payer ?? this.signedBy, txId: `0.0.7162784-1700000000-${String(this.settled.length).padStart(9, "0")}` };
+    return { success: true, payer: this.payer, txId: `0.0.7162784-1700000000-${String(this.settled.length).padStart(9, "0")}` };
   }
 }
 

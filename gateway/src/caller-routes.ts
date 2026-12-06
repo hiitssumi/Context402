@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import type { PaymentPayload } from "@x402/core/types";
 import { Router, type Request, type Response } from "express";
@@ -9,9 +7,9 @@ import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
 import { CHUNK_FETCH_PRICE, quoteBook, type Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
-import type { RawBodyRequest } from "./signing.js";
+import { sha256hex, type RawBodyRequest } from "./signing.js";
 
-const HASHSCAN = "https://hashscan.io/testnet";
+const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
 const MAX_K = 50;
 const MAX_QUERY = 1000;
 const FRESHNESS_NOTE = "as asserted by Owner";
@@ -55,7 +53,7 @@ export function callerRoutes(deps: Deps, now: () => number) {
       return reject(res, { owner: body.owner, account, role, sliceIds: body.sliceIds ?? [], reason });
     }
 
-    const bodyHash = createHash("sha256").update(req.rawBody ?? "").digest("hex");
+    const bodyHash = sha256hex(req.rawBody ?? "");
     const header = req.get("payment-signature");
     if (!header) return quote402(res, account, bodyHash);
     let payment: PaymentPayload;
@@ -65,37 +63,29 @@ export function callerRoutes(deps: Deps, now: () => number) {
       return void res.status(400).json({ error: "malformed PAYMENT-SIGNATURE header" });
     }
 
-    const quote = quotes.get(String(payment.accepted?.extra?.quoteId ?? ""));
-    const problem = !quote
-      ? "unknown or already used quote"
-      : quote.expiresAt <= now()
-        ? "quote expired"
-        : quote.account !== account
-          ? "quote belongs to another account"
-          : quote.bodyHash !== bodyHash
-            ? "quote was for a different request"
-            : !isDeepStrictEqual(payment.accepted, quote.requirements)
-              ? "payment does not match the quote"
-              : null;
-    if (problem || !quote) return quote402(res, account, bodyHash, problem!);
-    quotes.take(quote.id);
+    const quote = quotes.take(payment, account, bodyHash);
+    if (typeof quote === "string") return quote402(res, account, bodyHash, quote);
 
     const verified = await deps.facilitator.verify(payment, quote.requirements).catch(upstream("facilitator"));
     if (!verified.valid) return quote402(res, account, bodyHash, `payment invalid: ${verified.reason ?? "unknown"}`);
     if (verified.payer !== account) return quote402(res, account, bodyHash, "payment must come from the signing account");
 
     // Fetch before settling: if the Chunk service fails, nothing is charged.
-    const hits = await deps.chunkService.search(requested, body.query, body.k);
-    const settled = await deps.facilitator.settle(payment, quote.requirements).catch(upstream("facilitator"));
+    const cited = new Map(readable.map((s) => [s.id, s]));
+    const hits = (await deps.chunkService.search(requested, body.query, body.k)).filter((h) => cited.has(h.sliceId));
+    const settled = await deps.facilitator.settle(payment, quote.requirements).catch((err) => {
+      // A timeout may still have settled: log enough to reconcile by hand.
+      console.error(`settlement of quote ${quote.id} by ${account} (${quote.amount} tinybars) has an unknown outcome:`, err);
+      throw new UpstreamError("facilitator", err);
+    });
     if (!settled.success || !settled.txId) return quote402(res, account, bodyHash, `settlement failed: ${settled.reason ?? "unknown"}`);
 
-    const cited = new Map(readable.map((s) => [s.id, s]));
     const receipt = await writeReceipt({ quote, owner: body.owner, query: body.query, sliceIds: requested, hits, cited, settlementTx: settled.txId });
     res.set("PAYMENT-RESPONSE", encodePaymentResponseHeader({ success: true, transaction: settled.txId, network: quote.requirements.network, payer: account }));
     res.json({
       chunks: hits.map((h) => ({ ...h, citation: citation(cited.get(h.sliceId)!) })),
       charged: String(quote.amount),
-      settlement: { txId: settled.txId, hashscanUrl: `${HASHSCAN}/transaction/${settled.txId}` },
+      settlement: { txId: settled.txId, hashscanUrl: hashscan(settled.txId) },
       receipt,
     });
   });
@@ -128,26 +118,24 @@ export function callerRoutes(deps: Deps, now: () => number) {
       settlementTx: r.settlementTx,
       at: new Date(now()).toISOString(),
     });
-    return deps.hedera.submitMessage(message).then(
-      ({ topicId, sequence, txId }) => ({ topicId, sequence, txId, hashscanUrl: `${HASHSCAN}/transaction/${txId}` }),
-      (err) => {
-        console.error(`paid query ${r.quote.id} settled (${r.settlementTx}) but its Receipt was not written to HCS:`, err);
-        return null;
-      },
-    );
+    return publish(message, `paid query ${r.quote.id} settled (${r.settlementTx}) but its Receipt was not written to HCS`);
   }
 
   /** 403 + public HCS rejection record; the HCS write failing never turns a rejection into an allow. */
   async function reject(res: Response, r: { owner: string; account: string; role: Role | null; sliceIds: string[]; reason: string }) {
     const message = JSON.stringify({ type: "rejection", ...r, role: r.role?.name ?? null, at: new Date(now()).toISOString() });
-    const rejection = await deps.hedera.submitMessage(message).then(
-      ({ topicId, sequence, txId }) => ({ topicId, sequence, txId, hashscanUrl: `${HASHSCAN}/transaction/${txId}` }),
+    res.status(403).json({ error: r.reason, rejection: await publish(message, "rejection not recorded on HCS") });
+  }
+
+  /** Writes a public record to HCS; on failure logs `failure` and returns null (never a fake link). */
+  function publish(message: string, failure: string) {
+    return deps.hedera.submitMessage(message).then(
+      ({ topicId, sequence, txId }) => ({ topicId, sequence, txId, hashscanUrl: hashscan(txId) }),
       (err) => {
-        console.error("rejection not recorded on HCS:", err);
+        console.error(`${failure}:`, err);
         return null;
       },
     );
-    res.status(403).json({ error: r.reason, rejection });
   }
 
   return router;
