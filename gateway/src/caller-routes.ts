@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { ChatMessage, ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
+import { hashscan } from "./hashscan.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
 import { x402Payments, type Transfer } from "./payment.js";
 import { qualifyingCheck } from "./qualifying.js";
@@ -10,7 +11,6 @@ import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
 import type { RawBodyRequest } from "./signing.js";
 
-const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
 const MAX_K = 50;
 const MAX_QUERY = 1000;
 const MAX_STEPS = 20;

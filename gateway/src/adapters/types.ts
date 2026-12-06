@@ -29,6 +29,32 @@ export interface MirrorNode {
   getAccountKey(account: HederaAccountId): Promise<AccountKey | null>;
   /** Whether `account` ever received HBAR from any of `senders` (e.g. was funded by a builder). */
   receivedHbarFrom(account: HederaAccountId, senders: ReadonlySet<HederaAccountId>): Promise<boolean>;
+  /** The topic's latest messages, newest first, reassembled if chunked. */
+  topicMessages(topicId: string, limit: number): Promise<TopicMessage[]>;
+  /** Transactions touching `account` (paid by it or moving its HBAR) at or after `since` (consensus seconds). */
+  accountTransactions(account: HederaAccountId, since: string): Promise<MirrorTx[]>;
+}
+
+export interface TopicMessage {
+  sequence: number;
+  consensusAt: string; // "seconds.nanos"
+  /** The submitting transaction, mirror form `0.0.x-sec-nanos`. */
+  txId: string;
+  message: string;
+}
+
+export interface MirrorTx {
+  txId: string; // mirror form
+  name: string; // e.g. CRYPTOTRANSFER, CONSENSUSSUBMITMESSAGE
+  result: string; // SUCCESS, …
+  consensusAt: string;
+  /** The account that paid the network fee (the transaction id's account). */
+  payer: HederaAccountId;
+  fee: Tinybars;
+  /** Net HBAR the queried account gained (negative: it paid out, fee included). */
+  credit: Tinybars;
+  /** Accounts whose HBAR went down in it (senders and the fee payer). */
+  debited: HederaAccountId[];
 }
 
 /** ENS reads (Sepolia). */

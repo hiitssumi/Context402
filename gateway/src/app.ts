@@ -3,6 +3,7 @@ import { InternalHttpError } from "./adapters/internal-http.js";
 import { ImportError } from "./import-error.js";
 import type { Deps } from "./adapters/types.js";
 import { callerRoutes } from "./caller-routes.js";
+import { ledgerRoutes } from "./ledger-routes.js";
 import { UpstreamError } from "./errors.js";
 import { ownerRoutes } from "./owner-routes.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -14,11 +15,13 @@ export interface AppOptions {
   builderAccounts?: string[];
   /** The Gateway's own account (receives payments, sends Refunds and payouts). */
   gatewayAccount?: string;
+  /** HCS topic the Gateway writes Receipts and rejections to (the ledger reads it back). */
+  topicId?: string;
 }
 
 const BODY_LIMIT = "5mb";
 
-export function createApp(deps: Deps, { now = Date.now, builderAccounts = [], gatewayAccount }: AppOptions = {}) {
+export function createApp(deps: Deps, { now = Date.now, builderAccounts = [], gatewayAccount, topicId }: AppOptions = {}) {
   const app = express();
   app.use(
     express.json({
@@ -40,6 +43,7 @@ export function createApp(deps: Deps, { now = Date.now, builderAccounts = [], ga
 
   app.use(ownerRoutes(deps, now));
   app.use(callerRoutes(deps, now, { builderAccounts, gatewayAccount: gatewayAccount ?? null }));
+  app.use(ledgerRoutes(deps, now, { builderAccounts, gatewayAccount: gatewayAccount ?? null, topicId: topicId ?? null }));
 
   // Pass through Go-service statuses the caller should see: bad input (400) and
   // an unavailable upstream provider (502); ENS / mirror node down is 502. Anything else is our 500.
