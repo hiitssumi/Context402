@@ -3,7 +3,6 @@ package chunk
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -16,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hiitssumi/context402/services/internal/httpjson"
 	"github.com/hiitssumi/context402/services/internal/secret"
 )
 
@@ -85,7 +85,7 @@ type createSliceRequest struct {
 
 func (s *service) createSlice(w http.ResponseWriter, r *http.Request) {
 	var req createSliceRequest
-	if !decode(w, r, &req) {
+	if !httpjson.Decode(w, r, &req) {
 		return
 	}
 	sourceDate, err := parseTime(req.SourceUpdatedAt)
@@ -119,7 +119,7 @@ func (s *service) createSlice(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "insert slice", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"slice": slice, "chunks": len(chunks)})
+	httpjson.Write(w, http.StatusCreated, map[string]any{"slice": slice, "chunks": len(chunks)})
 }
 
 func (s *service) insertSlice(ctx context.Context, req createSliceRequest, sourceDate *time.Time, chunks []string, vectors [][]float32) (Slice, error) {
@@ -172,7 +172,7 @@ func (s *service) updateSlice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req updateSliceRequest
-	if !decode(w, r, &req) {
+	if !httpjson.Decode(w, r, &req) {
 		return
 	}
 	sourceDate, err := parseTime(req.SourceUpdatedAt)
@@ -208,7 +208,7 @@ const maxK = 50
 
 func (s *service) search(w http.ResponseWriter, r *http.Request) {
 	var req searchRequest
-	if !decode(w, r, &req) {
+	if !httpjson.Decode(w, r, &req) {
 		return
 	}
 	if req.K <= 0 || req.K > maxK {
@@ -222,7 +222,7 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(req.SliceIDs) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"chunks": []Hit{}})
+		httpjson.Write(w, http.StatusOK, map[string]any{"chunks": []Hit{}})
 		return
 	}
 	vectors, err := s.embed.Embed(r.Context(), []string{req.Query})
@@ -243,7 +243,7 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "search", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chunks": hits})
+	httpjson.Write(w, http.StatusOK, map[string]any{"chunks": hits})
 }
 
 const sliceColumns = "id, owner, title, tags, visibility, source, source_updated_at, demo"
@@ -268,7 +268,7 @@ func respondSlice(w http.ResponseWriter, slice Slice, err error) {
 	case err != nil:
 		serverError(w, "slice", err)
 	default:
-		writeJSON(w, http.StatusOK, slice)
+		httpjson.Write(w, http.StatusOK, slice)
 	}
 }
 
@@ -306,23 +306,6 @@ func vectorLiteral(v []float32) string {
 		parts[i] = strconv.FormatFloat(float64(x), 'g', -1, 32)
 	}
 	return "[" + strings.Join(parts, ",") + "]"
-}
-
-// maxBody bounds request bodies (pasted Slices included).
-const maxBody = 5 << 20
-
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return false
-	}
-	return true
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("content-type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v) //nolint:errcheck // client gone is not actionable
 }
 
 // embedError reports a failed embedding: 502 if the external provider failed, else 500.

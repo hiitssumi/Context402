@@ -126,14 +126,14 @@ export class FakeInferenceService implements InferenceService {
   healthy = true;
   /** Scripted results returned in order; falls back to a fixed message. */
   script: StepResult[] = [];
-  calls: { messages: ChatMessage[]; tools: ToolSpec[] }[] = [];
+  calls: { sessionId: string; messages: ChatMessage[]; tools: ToolSpec[] }[] = [];
 
   async health() {
     return this.healthy;
   }
 
-  async step(messages: ChatMessage[], tools: ToolSpec[]) {
-    this.calls.push({ messages, tools });
+  async step(sessionId: string, messages: ChatMessage[], tools: ToolSpec[]) {
+    this.calls.push({ sessionId, messages, tools });
     return this.script.shift() ?? { message: "fake answer" };
   }
 }

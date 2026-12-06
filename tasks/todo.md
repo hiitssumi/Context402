@@ -54,3 +54,21 @@ Seams: Go internal API (real Postgres), Gateway public API (fakes).
 - Live: real `text-embedding-3-small` via Go key; queries with no word overlap hit the right section (plane tickets→Travel 0.55, food→Meals 0.42, login→Security 0.45). Neon branch `verify-q33-embeddings`: migrations 0001+0002, vector(1536), HNSW.
 - Fixes from review: index-validated mapping, cancellation ≠ 502, 6 table-driven provider-failure cases, Gateway passes 502, `.env.example`s.
 - Open: inference route (Go chat models are coding-agent-only); OpenCode ToS "own internal use" for product backend.
+
+## Q33 inference via OpenCode Go (branch `q33-opencode-inference`)
+
+OpenCode confirmed (user email, 2026-12-06) Go subscription may serve this backend. Live probe: `deepseek-v4.1-flash` + `glm-5.3-flash` both do tool calls with `x-opencode-session`.
+
+- [x] Shared `internal/httpjson` (decode/write) used by chunk + inference
+- [x] Go seam tests: `/internal/step` → message | toolCall; OpenAI tool/replay mapping; session header; fallback model; 400s; 502s; config
+- [x] Inference svc: OpenAI-compatible chat client, primary `deepseek-v4.1-flash`, fallback `glm-5.3-flash`
+- [x] Gateway contract: `step(sessionId, messages, tools)`, toolCall `id`, replay fields
+- [x] ADR-0007
+- [x] Live: real step via Go key (tool call + answer)
+- [x] code-review + simplify, PR, merge
+
+### Review (Q33 inference)
+- Live: real Go key → step 1 `fetch_chunks` tool call, step 2 grounded answer ("Economy only"); bogus primary → glm-5.3-flash fallback answered.
+- Go seam: 8 inference tests (message, first tool call, OpenAI replay, fallback, 11 502 cases incl. no-fallback on 4xx, 8 400 cases, null args, config).
+- Review fixes: no fallback on 4xx, null content on tool-call turns, blank reply/unoffered tool → 502, cancellation unanswered, tool-call + parameters validation, stale ADR-0006/lesson.
+- Next: Gateway `/v1/query` loop (#8, blocked by #5 → B #3).

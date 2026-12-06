@@ -73,7 +73,7 @@ export class HttpChunkService extends InternalClient implements ChunkService {
 }
 
 export class HttpInferenceService extends InternalClient implements InferenceService {
-  step(messages: ChatMessage[], tools: ToolSpec[]) {
-    return this.post<StepResult>("/internal/step", { messages, tools });
+  step(sessionId: string, messages: ChatMessage[], tools: ToolSpec[]) {
+    return this.post<StepResult>("/internal/step", { sessionId, messages, tools });
   }
 }
