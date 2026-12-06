@@ -29,12 +29,16 @@ export function createApp(
 ) {
   const app = express();
 
-  // The Owner dashboard is a browser SPA calling the Gateway directly (ADR-0017).
-  // Signed requests send no cookies, so any origin may call; the signature still gates every Owner route.
+  // The Owner dashboard is a browser SPA calling the Gateway directly (ADR-0017). Only the
+  // Owner routes it uses get CORS; the paid x402 routes stay origin-free. Signed requests
+  // carry no cookies, so every request proves itself with its own signature.
   app.use((req, res, next) => {
+    if (!isOwnerRoute(req.path)) return next();
     res.set("Access-Control-Allow-Origin", corsOrigin);
     res.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
     res.set("Access-Control-Allow-Headers", "content-type, x-c402-address, x-c402-ts, x-c402-sig");
+    res.set("Access-Control-Max-Age", "600");
+    res.vary("Origin");
     if (req.method === "OPTIONS") return void res.status(204).end();
     next();
   });
@@ -80,3 +84,6 @@ export function createApp(
 
   return app;
 }
+
+/** The Owner routes the dashboard calls (`/v1/owners/...`, `/v1/slices/...`). */
+const isOwnerRoute = (path: string) => /^\/v1\/(owners|slices)(\/|$)/.test(path);

@@ -22,4 +22,4 @@ Roles/Roster editing, ENS writes, and onboarding are later parts.
 
 ## Signing
 
-`src/signing.ts` builds the canonical string `METHOD|path|sha256hex(body)|ts` and sends `x-c402-address`, `x-c402-ts`, `x-c402-sig` exactly as the Gateway verifies them. `gateway/test/web-signing.test.ts` signs with this module and has the Gateway accept the request.
+`src/signing.ts` builds the canonical string `METHOD|path|sha256hex(body)|ts` and sends `x-c402-address`, `x-c402-ts`, `x-c402-sig` exactly as the Gateway verifies them. `web/test/gateway-contract.test.ts` imports the Gateway's own `canonicalRequest` and pins the same canonical vectors (the Gateway CI job does not install `web`).

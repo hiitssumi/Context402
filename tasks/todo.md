@@ -256,13 +256,21 @@ Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-
 - [x] `GET /v1/owners/:ens/slices` (same `requireEvmSignature` + ENS-holder check as the other Owner routes)
 - [x] CORS for the browser SPA (`CORS_ORIGIN`, default `*`, preflight without a signature) — required for direct Gateway calls (ADR-0017)
 - [x] `web/`: Vite + React + TypeScript SPA, pinned versions; injected wallet (Sepolia), ENS normalization, Slice list, paste upload, inline tags/visibility/source-date edits, 400/401/403 hints, light/dark + phone width
-- [x] `web/src/signing.ts` builds ADR-0004's canonical string and headers; `gateway/test/web-signing.test.ts` signs with the web module and the Gateway accepts it (POST + bodyless GET); web tests cover canonical/byte-identity/error mapping
+- [x] `web/src/signing.ts` builds ADR-0004's canonical string and headers; `web/test/gateway-contract.test.ts` imports the Gateway's `canonicalRequest` and pins the same vectors (fixed literal too); web tests cover canonical/byte-identity/error mapping
 - [x] CI `web` job: `npm ci`, typecheck, test, build
 - [x] ADR-0017: SPA calling the Gateway directly, signed by the Owner wallet, no server session
 
 ### Review (#13 part 1)
 - Part 1 criteria met: wallet connects → enters an ENS name → `GET /v1/owners/:ens/slices` returns only that Owner's Slices (Private and Published); paste upload and inline tags/visibility/source-date edits use the existing signed Owner routes.
-- Tests: Gateway 175 (8 owner-list incl. CORS, 6 web-signing contract); web 21 (signing, API error mapping, source dates).
-- `viem 2.58.10` was requested by the ticket but is newer than the 2-week rule (published 2026-12-04, matching `gateway`'s range); all other versions were published before 2026-11-22.
+- Tests after the fixes below: Gateway 176 (7 CORS, owner-list CORS still covered); web 49 (signing, Gateway contract, API error mapping, dates, draft diff, wallet events, URL safety).
+- `viem 2.58.10` was requested by the ticket but is newer than the 2-week rule (published 2026-12-04, matching `gateway`'s range); all other versions were published before 2026-11-22. `react`/`react-dom` 19.1.10 checked: published 2026-10-14 (≥2 weeks before 2026-12-06), kept pinned.
 - Unverified here: a real browser wallet and the UI end-to-end (no desktop browser attached in this session; the Gateway→route flows are covered by supertest, the signer by the contract test). No live Gateway/Sepolia run.
 - Part 2 (Roles/Roster editor, ENS writes, onboarding) not started.
+
+### Review fixes (#13 part 1, second pass)
+- Source dates: inline edits send only fields whose draft differs from the Slice. The date is compared as the `datetime-local` text, so an untouched seconds-precision timestamp (e.g. Notion `lastEditedTime`) is never rounded to the minute or shifted through the browser timezone; no change = no API call. Tests cover non-minute-aligned values.
+- Wallet events: `accountsChanged`/`chainChanged` rebuild the signer for the current account/chain (or disconnect when no account), update the wrong-chain banner, and clear Owner-specific state; the watcher unsubscribes on disconnect and unmount.
+- CORS is scoped to `/v1/owners/...` and `/v1/slices/...` only: `Vary: Origin`, `Access-Control-Max-Age: 600`, unsigned preflight 204; paid x402 routes and `/ledger` get no CORS headers. `.env.example` comment now says no cookies, every request carries its own signature.
+- Source link is a link only for `http:`/`https:` URLs (parsed with `new URL`, rendered with `rel="noopener noreferrer"`); anything else is plain text.
+- Gateway test no longer imports `web/`: the canonical contract test moved to `web/test/gateway-contract.test.ts` (imports the Gateway's `canonicalRequest`, plus a fixed literal vector), so the Gateway CI job does not install `web`.
+- `web/App.tsx` split into `OwnerForm`, `UploadForm`, and `SliceCard` (owning its draft state), with `patch.ts`/`url.ts`/`format.ts`; the stale `{ ...draft, tags }` closure and the shared `drafts` map are gone.
