@@ -67,7 +67,7 @@ export class FakeHederaWriter implements HederaWriter {
   }
 
   async transfer(to: HederaAccountId, amount: Tinybars, memo: string) {
-    const txId = `0.0.2000@1700000000.${this.transfers.length + 1}`;
+    const txId = `0.0.5000-1700000001-${String(this.transfers.length + 1).padStart(9, "0")}`;
     this.transfers.push({ to, amount, memo, txId });
     return { txId };
   }

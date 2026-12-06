@@ -1,6 +1,6 @@
 // Real HederaWriter: the Gateway account submits HCS messages (Hedera SDK).
-import { AccountId, Client, PrivateKey, TopicMessageSubmitTransaction, type TransactionId } from "@hashgraph/sdk";
-import type { HederaAccountId, HederaWriter } from "./types.js";
+import { AccountId, Client, Hbar, PrivateKey, TopicMessageSubmitTransaction, TransferTransaction, type TransactionId } from "@hashgraph/sdk";
+import type { HederaAccountId, HederaWriter, Tinybars } from "./types.js";
 
 /** DER keys carry their type; a bare hex key is taken as ECDSA (the portal's default). */
 export function parsePrivateKey(raw: string): PrivateKey {
@@ -15,13 +15,15 @@ export function mirrorTxId(id: TransactionId): string {
 
 export class SdkHederaWriter implements HederaWriter {
   private client: Client;
+  private operator: AccountId;
 
   constructor(
     operatorId: HederaAccountId,
     operatorKey: string,
     private topicId: string,
   ) {
-    this.client = Client.forTestnet().setOperator(AccountId.fromString(operatorId), parsePrivateKey(operatorKey));
+    this.operator = AccountId.fromString(operatorId);
+    this.client = Client.forTestnet().setOperator(this.operator, parsePrivateKey(operatorKey));
   }
 
   async submitMessage(message: string) {
@@ -30,7 +32,14 @@ export class SdkHederaWriter implements HederaWriter {
     return { topicId: this.topicId, sequence: Number(receipt.topicSequenceNumber), txId: mirrorTxId(tx.transactionId) };
   }
 
-  async transfer(): Promise<{ txId: string }> {
-    throw new Error("HederaWriter.transfer: lands with Refunds/payouts (#6, #8)");
+  /** HBAR from the Gateway account (Refunds, Owner payouts); resolves once the transfer reached consensus. */
+  async transfer(to: HederaAccountId, amount: Tinybars, memo: string) {
+    const tx = await new TransferTransaction()
+      .addHbarTransfer(this.operator, Hbar.fromTinybars(String(-amount)))
+      .addHbarTransfer(AccountId.fromString(to), Hbar.fromTinybars(String(amount)))
+      .setTransactionMemo(memo)
+      .execute(this.client);
+    await tx.getReceipt(this.client);
+    return { txId: mirrorTxId(tx.transactionId) };
   }
 }
