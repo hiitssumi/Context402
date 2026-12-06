@@ -240,4 +240,10 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - [x] Seam tests (written after the code this time; mutation-checked): rows = HCS Receipts joined to mirror txs; revenue only for settlements found SUCCESS crediting the Gateway the quoted price; qualifying vs not split (Receipt flag AND fresh check: builders never qualifying); Refund/payout totals from SUCCESS txs; network fees = Gateway-paid tx fees; HashScan links; page renders totals + links (escaped)
 - [x] `ledger.ts` + `GET /v1/ledger` (30s cache) + server-rendered `GET /ledger`
 - [x] Live vs testnet topic 0.0.11762143: 12 Receipts verified, all non-qualifying (builder-funded), page renders; ADR-0015
-- [ ] code-review, simplify, PR after #32
+- [x] code-review, simplify, PR after #32
+
+### Review (#12)
+- All 4 ACs met. Live (testnet topic 0.0.11762143): 12 Receipts verified, 4 Refunds + 6 payouts matched to the Gateway's real debits (amount + fee), all revenue non-qualifying (builder-funded payers), page 200 with HashScan links.
+- Tests: 161 Gateway (8 ledger, 2 mirror contract); ledger tests mutation-checked.
+- Review fixes: settlement counted once + must be paid by the Receipt's payer; Refund/payout amounts verified against the Gateway's debit; revenue = price − sent Refund; malformed Receipts skipped; qualifying checks in parallel per payer; failed build never wipes a newer cache entry; `hashscan` in its own module.
+- Skipped: per-row links for network fees, receipts table (later), ledger paging beyond 100 messages.

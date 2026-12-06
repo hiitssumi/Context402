@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { ChatMessage, ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
-import { hashscan } from "./ledger.js";
+import { hashscan } from "./hashscan.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
 import { x402Payments, type Transfer } from "./payment.js";
 import { qualifyingCheck } from "./qualifying.js";

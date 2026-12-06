@@ -14,9 +14,11 @@ export function ledgerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   function ledger(): Promise<Ledger> | null {
     if (!opts.gatewayAccount || !opts.topicId) return null;
     if (cached && now() - cached.at < CACHE_MS) return cached.ledger;
-    const built = buildLedger({ mirror: deps.mirrorNode, topicId: opts.topicId, gateway: opts.gatewayAccount, isQualifying });
+    const built = buildLedger({ mirror: deps.mirrorNode, topicId: opts.topicId, gateway: opts.gatewayAccount, isQualifying, now });
     cached = { at: now(), ledger: built };
-    built.catch(() => (cached = null));
+    built.catch(() => {
+      if (cached?.ledger === built) cached = null; // a failed build isn't cached
+    });
     return built;
   }
 

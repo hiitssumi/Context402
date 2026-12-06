@@ -35,6 +35,8 @@ export class FakeFacilitator implements Facilitator {
   settleFails = false;
   verified: PaymentPayload[] = [];
   settled: PaymentPayload[] = [];
+  /** Who paid each settled payment. */
+  payers: HederaAccountId[] = [];
 
   async requirements(amount: Tinybars, extra: Record<string, string>): Promise<PaymentRequirements> {
     return { scheme: "exact", network: "hedera:testnet", asset: "0.0.0", amount: String(amount), payTo: this.payTo, maxTimeoutSeconds: 120, extra: { ...extra, feePayer: "0.0.7162784" } };
@@ -48,6 +50,7 @@ export class FakeFacilitator implements Facilitator {
   async settle(payment: PaymentPayload) {
     if (this.settleFails) return { success: false, reason: "transaction_failed" };
     this.settled.push(payment);
+    this.payers.push(this.payer);
     return { success: true, payer: this.payer, txId: `0.0.7162784-1700000000-${String(this.settled.length).padStart(9, "0")}` };
   }
 }
@@ -93,10 +96,11 @@ export class FakeMirrorNode implements MirrorNode {
     const settlements = this.facilitator.settled.map((p, i) => ({
       txId: `0.0.7162784-1700000000-${String(i + 1).padStart(9, "0")}`, name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: `1700000000.${i + 1}`,
       payer: "0.0.7162784", fee: FAKE_FEES.settlement, credit: p.accepted.payTo === account ? BigInt(p.accepted.amount) : 0n,
+      debited: [this.facilitator.payers[i], "0.0.7162784"],
     }));
-    const transfers = this.hedera.transfers.map((t) => ({ txId: t.txId, name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000001", payer: account, fee: FAKE_FEES.transfer, credit: -t.amount - FAKE_FEES.transfer }));
+    const transfers = this.hedera.transfers.map((t) => ({ txId: t.txId, name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000001", payer: account, fee: FAKE_FEES.transfer, credit: -t.amount - FAKE_FEES.transfer, debited: [account] }));
     const messages = this.hedera.messages.map((_, i) => ({
-      txId: `0.0.5000-1700000002-${String(i + 1).padStart(9, "0")}`, name: "CONSENSUSSUBMITMESSAGE", result: "SUCCESS", consensusAt: "1700000002", payer: account, fee: FAKE_FEES.message, credit: -FAKE_FEES.message,
+      txId: `0.0.5000-1700000002-${String(i + 1).padStart(9, "0")}`, name: "CONSENSUSSUBMITMESSAGE", result: "SUCCESS", consensusAt: "1700000002", payer: account, fee: FAKE_FEES.message, credit: -FAKE_FEES.message, debited: [account],
     }));
     return [...settlements, ...transfers, ...messages].filter((t) => !this.missing.has(t.txId));
   }

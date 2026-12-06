@@ -60,6 +60,44 @@ describe("GET /v1/ledger", () => {
   });
 });
 
+describe("GET /v1/ledger: forged or broken Receipts", () => {
+  const settled = async () => {
+    await w.quoteAndPay(outsider, "/v1/chunks", chunks("query costs"));
+    return JSON.parse(w.deps.hedera.messages[0]);
+  };
+
+  it("counts a settlement once, however many Receipts name it", async () => {
+    const receipt = await settled();
+    w.deps.hedera.messages.push(JSON.stringify({ ...receipt, quoteId: "copy" }));
+    const l = await ledger();
+    expect(l.rows.map((r: { verified: boolean }) => r.verified)).toEqual([false, true]); // newest first: the copy
+    expect(l.totals.qualifyingRevenue).toBe("1000000");
+  });
+
+  it("doesn't verify a settlement paid by someone other than the Receipt's payer", async () => {
+    const receipt = await settled();
+    w.deps.hedera.messages.push(JSON.stringify({ ...receipt, quoteId: "x", account: employee.id }));
+    w.deps.hedera.messages.splice(0, 1);
+    const l = await ledger();
+    expect(l.rows[0].verified).toBe(false);
+  });
+
+  it("counts a Refund or payout only for what the Gateway really sent", async () => {
+    const receipt = await settled();
+    w.deps.hedera.messages[0] = JSON.stringify({ ...receipt, payout: { ...receipt.payout, amount: "400000000" } });
+    const l = await ledger();
+    expect(l.rows[0].payout).toBeNull();
+    expect(l.totals.payouts).toBe("0");
+  });
+
+  it("skips malformed Receipts instead of failing", async () => {
+    await settled();
+    w.deps.hedera.messages.push(JSON.stringify({ type: "receipt", owner: 42, price: "1", charged: "1", settlementTx: "t" }), JSON.stringify({ type: "receipt", quoteId: "q", owner: "o", account: "0.0.1", price: "1", charged: "1", settlementTx: "t", at: "x", refund: { amount: "lots" } }));
+    expect((await request(w.app).get("/v1/ledger")).body.rows).toHaveLength(1);
+    expect((await request(w.app).get("/ledger")).status).toBe(200);
+  });
+});
+
 describe("GET /ledger", () => {
   it("renders totals and per-row HashScan links, escaping what it shows", async () => {
     await trade();

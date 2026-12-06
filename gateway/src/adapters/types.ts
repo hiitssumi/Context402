@@ -51,8 +51,10 @@ export interface MirrorTx {
   /** The account that paid the network fee (the transaction id's account). */
   payer: HederaAccountId;
   fee: Tinybars;
-  /** Net HBAR the queried account gained (negative: it paid out). */
+  /** Net HBAR the queried account gained (negative: it paid out, fee included). */
   credit: Tinybars;
+  /** Accounts whose HBAR went down in it (senders and the fee payer). */
+  debited: HederaAccountId[];
 }
 
 /** ENS reads (Sepolia). */

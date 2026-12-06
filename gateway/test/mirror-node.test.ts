@@ -96,7 +96,7 @@ describe("HttpMirrorNode", () => {
   it("lists an account's transactions with fee payer, fee and net HBAR change", async () => {
     const m = new HttpMirrorNode(base);
     expect(await m.accountTransactions("0.0.5", "1700000000")).toEqual([
-      { txId: "0.0.5-1700000003-000000001", name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000003.1", payer: "0.0.5", fee: 200n, credit: -1200n },
+      { txId: "0.0.5-1700000003-000000001", name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000003.1", payer: "0.0.5", fee: 200n, credit: -1200n, debited: ["0.0.5"] },
     ]);
   });
 });

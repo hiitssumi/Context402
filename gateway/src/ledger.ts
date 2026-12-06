@@ -1,13 +1,18 @@
 // The Gateway's public books (ADR-0015): Receipts from HCS joined to the Gateway account's
 // transactions on the mirror node. Only what the mirror node confirms is counted.
-import type { HederaAccountId, MirrorNode, MirrorTx, Tinybars } from "./adapters/types.js";
+import type { HederaAccountId, MirrorNode, MirrorTx } from "./adapters/types.js";
+import { hashscan } from "./hashscan.js";
 
-export const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
 /** Settlement happens before its Receipt; look this far back for it (seconds). */
 const SETTLEMENT_LEAD_S = 600;
+const AMOUNT = /^\d+$/;
 
+interface Sent {
+  amount: string;
+  to?: string;
+  txId?: string;
+}
 interface Receipt {
-  type: "receipt";
   quoteId: string;
   owner: string;
   account: HederaAccountId;
@@ -15,8 +20,8 @@ interface Receipt {
   charged: string;
   qualifying?: boolean;
   settlementTx: string;
-  refund?: { amount: string; txId?: string } | null;
-  payout?: { amount: string; to?: string; txId?: string } | null;
+  refund?: Sent | null;
+  payout?: Sent | null;
   at: string;
 }
 
@@ -27,7 +32,7 @@ export interface LedgerRow {
   owner: string;
   account: HederaAccountId;
   qualifying: boolean;
-  /** The settlement is on the mirror node, SUCCESS, crediting the Gateway the quoted price. */
+  /** The settlement is on the mirror node, SUCCESS, paid by this payer, crediting the Gateway the quoted price. */
   verified: boolean;
   price: string;
   charged: string;
@@ -51,6 +56,7 @@ export async function buildLedger(o: {
   topicId: string;
   gateway: HederaAccountId;
   isQualifying: (payer: HederaAccountId) => Promise<boolean>;
+  now: () => number;
   limit?: number;
 }): Promise<Ledger> {
   const messages = await o.mirror.topicMessages(o.topicId, o.limit ?? 100);
@@ -59,56 +65,62 @@ export async function buildLedger(o: {
     return r ? [{ r, m }] : [];
   });
   const oldest = messages.at(-1)?.consensusAt;
-  const since = oldest ? String(Math.floor(Number(oldest)) - SETTLEMENT_LEAD_S) : String(Math.floor(Date.now() / 1000));
+  const since = String((oldest ? Math.floor(Number(oldest)) : Math.floor(o.now() / 1000)) - SETTLEMENT_LEAD_S);
   const txs = new Map((await o.mirror.accountTransactions(o.gateway, since)).map((t) => [t.txId, t]));
-  const ok = (txId?: string): txId is string => !!txId && txs.get(txId)?.result === "SUCCESS";
+  const payers = [...new Set(receipts.map(({ r }) => r.account))];
+  const clean = new Map(await Promise.all(payers.map(async (p) => [p, await o.isQualifying(p)] as const)));
+
+  /** A Refund or payout the Gateway really sent: SUCCESS, and it cost the Gateway exactly amount + fee. */
+  const sent = (x: Sent | null | undefined) => {
+    const t = x?.txId ? txs.get(x.txId) : undefined;
+    return t?.result === "SUCCESS" && t.credit === -(BigInt(x!.amount) + t.fee) ? { amount: x!.amount, ...link(t.txId) } : null;
+  };
 
   const totals = { qualifyingRevenue: 0n, nonQualifyingRevenue: 0n, refunds: 0n, payouts: 0n, networkFees: 0n };
+  const counted = new Set<string>(); // a settlement counts once (for its first Receipt), however many name it
   const rows: LedgerRow[] = [];
-  for (const { r, m } of receipts) {
-    const settlement = txs.get(r.settlementTx);
-    const verified = settlement?.result === "SUCCESS" && settlement.credit === BigInt(r.price);
+  for (const { r, m } of [...receipts].reverse()) {
+    const s = txs.get(r.settlementTx);
+    const verified = !counted.has(r.settlementTx) && s?.result === "SUCCESS" && s.credit === BigInt(r.price) && s.debited.includes(r.account);
     // The Receipt's flag and a fresh check must both say so: a builder never shows as qualifying.
-    const qualifying = r.qualifying === true && (await o.isQualifying(r.account));
-    const refund = ok(r.refund?.txId) ? { amount: r.refund!.amount, ...link(r.refund!.txId!) } : null;
-    const payout = ok(r.payout?.txId) && r.payout!.to ? { amount: r.payout!.amount, to: r.payout!.to, ...link(r.payout!.txId!) } : null;
-    if (verified) totals[qualifying ? "qualifyingRevenue" : "nonQualifyingRevenue"] += BigInt(r.charged);
-    if (refund) totals.refunds += BigInt(refund.amount);
-    if (payout) totals.payouts += BigInt(payout.amount);
-    rows.push({
-      at: r.at,
-      quoteId: r.quoteId,
-      owner: r.owner,
-      account: r.account,
-      qualifying,
-      verified,
-      price: r.price,
-      charged: r.charged,
-      settlement: link(r.settlementTx),
-      refund,
-      payout,
-      receipt: { sequence: m.sequence, ...link(m.txId) },
-    });
+    const qualifying = r.qualifying === true && clean.get(r.account) === true;
+    const refund = sent(r.refund);
+    const payoutSent = sent(r.payout);
+    const payout = payoutSent && r.payout?.to ? { ...payoutSent, to: r.payout.to } : null;
+    if (verified) {
+      counted.add(r.settlementTx);
+      // Revenue is what the Gateway kept: the price received less the Refund it really sent.
+      totals[qualifying ? "qualifyingRevenue" : "nonQualifyingRevenue"] += BigInt(r.price) - BigInt(refund?.amount ?? 0);
+      if (refund) totals.refunds += BigInt(refund.amount);
+      if (payout) totals.payouts += BigInt(payout.amount);
+    }
+    rows.unshift({ at: r.at, quoteId: r.quoteId, owner: r.owner, account: r.account, qualifying, verified, price: r.price, charged: r.charged, settlement: link(r.settlementTx), refund, payout, receipt: { sequence: m.sequence, ...link(m.txId) } });
   }
   // Network fees: every transaction the Gateway account paid for (Receipts, rejections, Refunds, payouts).
-  totals.networkFees = [...txs.values()].filter((t: MirrorTx) => t.payer === o.gateway && t.result === "SUCCESS").reduce((n, t) => n + t.fee, 0n as Tinybars);
+  totals.networkFees = [...txs.values()].filter((t: MirrorTx) => t.payer === o.gateway && t.result === "SUCCESS").reduce((n, t) => n + t.fee, 0n);
 
-  return {
-    gatewayAccount: o.gateway,
-    topicId: o.topicId,
-    totals: Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, String(v)])) as Ledger["totals"],
-    rows,
-  };
+  const str = (t: typeof totals) => ({ qualifyingRevenue: String(t.qualifyingRevenue), nonQualifyingRevenue: String(t.nonQualifyingRevenue), refunds: String(t.refunds), payouts: String(t.payouts), networkFees: String(t.networkFees) });
+  return { gatewayAccount: o.gateway, topicId: o.topicId, totals: str(totals), rows };
 }
 
-/** A Receipt from a topic message; anything else (rejections, junk) is null. */
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isSent = (x: unknown) => x == null || (typeof x === "object" && AMOUNT.test(String((x as Sent).amount)) && ((x as Sent).txId === undefined || isStr((x as Sent).txId)));
+
+/** A well-formed Receipt from a topic message; anything else (rejections, junk) is null. */
 function parse(message: string): Receipt | null {
+  let r: Record<string, unknown>;
   try {
-    const r = JSON.parse(message) as Receipt;
-    return r?.type === "receipt" && typeof r.settlementTx === "string" && /^\d+$/.test(r.price) && /^\d+$/.test(r.charged) ? r : null;
+    r = JSON.parse(message);
   } catch {
     return null;
   }
+  const ok =
+    r?.type === "receipt" &&
+    [r.quoteId, r.owner, r.account, r.settlementTx, r.at].every(isStr) &&
+    [r.price, r.charged].every((x) => isStr(x) && AMOUNT.test(x)) &&
+    isSent(r.refund) &&
+    isSent(r.payout);
+  return ok ? (r as unknown as Receipt) : null;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

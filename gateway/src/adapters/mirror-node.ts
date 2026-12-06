@@ -74,7 +74,9 @@ export class HttpMirrorNode implements MirrorNode {
     const groups = new Map<string, RawMessage[]>();
     for (const m of raw) {
       const id = m.chunk_info ? txIdOf(m.chunk_info.initial_transaction_id) : `seq-${m.sequence_number}`;
-      groups.set(id, [...(groups.get(id) ?? []), m]);
+      const group = groups.get(id) ?? [];
+      group.push(m);
+      groups.set(id, group);
     }
     const out: TopicMessage[] = [];
     for (const [id, parts] of groups) {
@@ -106,6 +108,7 @@ export class HttpMirrorNode implements MirrorNode {
           payer: t.transaction_id.split("-")[0],
           fee: BigInt(t.charged_tx_fee),
           credit: (t.transfers ?? []).filter((x) => x.account === account).reduce((n, x) => n + BigInt(x.amount), 0n),
+          debited: [...new Set((t.transfers ?? []).filter((x) => x.amount < 0).map((x) => x.account))],
         });
       }
       url = body.links?.next ? new URL(body.links.next, this.baseUrl).href : null;
@@ -122,6 +125,6 @@ export class HttpMirrorNode implements MirrorNode {
 
 /** Mirror form of a transaction id given as `{account_id, transaction_valid_start: "sec.nanos"}`. */
 const txIdOf = (t: { account_id: string; transaction_valid_start: string }) => {
-  const [sec, nanos = "0"] = t.transaction_valid_start.split(".");
+  const [sec, nanos = ""] = t.transaction_valid_start.split(".");
   return `${t.account_id}-${sec}-${nanos.padEnd(9, "0")}`;
 };
