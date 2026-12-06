@@ -275,6 +275,22 @@ Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-
 - Gateway test no longer imports `web/`: the canonical contract test moved to `web/test/gateway-contract.test.ts` (imports the Gateway's `canonicalRequest`, plus a fixed literal vector), so the Gateway CI job does not install `web`.
 - `web/App.tsx` split into `OwnerForm`, `UploadForm`, and `SliceCard` (owning its draft state), with `patch.ts`/`url.ts`/`format.ts`; the stale `{ ...draft, tags }` closure and the shared `drafts` map are gone.
 
+## #13 part 2 Roles/Roster editor + onboarding (branch `ticket/13-roster-editor`)
+
+- [x] Pure `web/src/roster.ts`: parse `context402-roles`/`context402-members`/Member names, validate like the Gateway (labels, accounts, existing Role, whole-number quota ≥ 0), canonical Role JSON and sorted Member list, minimal write plan (only changed records; removed Members leave their names), `saveRoster` seam with a mocked writer.
+- [x] `web/src/roster-chain.ts`: viem/ensjs ENSv2 reads (`getEnsText`, `getOwner`) and Owner-wallet writes (`setRecords`, `createSubname`), one tx per changed name, pending → confirmed callback for Etherscan links.
+- [x] `web/src/RosterEditor.tsx`: add/rename/remove Roles and their tags/quota; add/remove Members; role dropdowns; save with tx list; onboarding hint when the wallet does not hold the entered name.
+- [x] `chain/src/onboard.ts` + `scripts/onboard.ts` + `npm run onboard -- <label> <ownerAddress>`: create `<label>.<root>` with its own UserRegistry, default records (no demo description), resolver `ROLE_SET_TEXT`, UserRegistry-root `ROLE_REGISTRAR`, then `unsafeTransfer` the current token id to the Owner. Idempotent; refuses another wallet's name.
+- [x] Gateway test: a Member removed from `context402-members` loses access after the 60s Roster cache (no production behaviour change).
+- [x] ADR-0018; README onboarding section; `VITE_ENS_ROOT`.
+- [x] `web`: 75 tests (26 new roster/plan/save), typecheck, build; `chain`: 20 tests (9 new onboarding), typecheck; `gateway`: 181 tests.
+- [ ] Live verification (reviewer): real Owner wallet signing Sepolia writes, and a real `npm run onboard` against `context402.eth`.
+
+### Review (#13 part 2)
+- PR #37. `web` 75 tests, `chain` 20, `gateway` 181; all CI jobs green.
+- Review fix: the onboarding hint was duplicated in `App.tsx` and `RosterEditor.tsx`; it is now one `onboardingHint` in `roster.ts`.
+- The review checked the plan/record compatibility with `gateway/src/roster.ts`, the ensjs ABI for `unsafeTransfer`, and idempotent retries after a partial write (create skips an existing name, records are re-sent).
+- Still open: live Owner-wallet ENS writes and a real onboarding run; #13 stays open until the builders do both.
 ## #17 MCP server (branch `ticket/17-mcp-server`)
 
 Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (no network, no x402, no HBAR).

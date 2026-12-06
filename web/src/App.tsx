@@ -11,8 +11,11 @@ import {
 import { GATEWAY_URL } from "./config.js";
 import { SEPOLIA_CHAIN_ID, describeError, shortAddress } from "./format.js";
 import { OwnerForm } from "./OwnerForm.js";
+import { onboardingHint } from "./roster.js";
+import { RosterEditor } from "./RosterEditor.js";
 import { SliceCard } from "./SliceCard.js";
 import { UploadForm } from "./UploadForm.js";
+import { walletHoldsName } from "./roster-chain.js";
 import { connectWallet, injectedWallet, switchToSepolia, watchWallet, type Wallet } from "./wallet.js";
 
 export default function App() {
@@ -26,6 +29,7 @@ export default function App() {
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState<string | null>(null);
 
   const unsubscribeWallet = useRef<(() => void) | null>(null);
   useEffect(() => () => unsubscribeWallet.current?.(), []);
@@ -36,6 +40,7 @@ export default function App() {
     setOwnerInput("");
     setError(null);
     setNotice(null);
+    setOnboarding(null);
   }
 
   /** A wallet account or chain change invalidates everything signed by the old signer. */
@@ -107,6 +112,14 @@ export default function App() {
     setLoading(true);
     setError(null);
     setNotice(null);
+    setOnboarding(null);
+
+    if (wallet.provider) {
+      void walletHoldsName(wallet.provider, name, wallet.address)
+        .then((holds) => setOnboarding(holds ? null : onboardingHint(name, wallet.address)))
+        .catch(() => setOnboarding(null));
+    }
+
     try {
       const list = await listSlices(GATEWAY_URL, name, wallet.signer);
       setOwner(name);
@@ -187,6 +200,11 @@ export default function App() {
           {notice}
         </div>
       )}
+      {onboarding && (
+        <div className="banner warn" role="status">
+          {onboarding}
+        </div>
+      )}
 
       {!wallet ? (
         <main className="empty">
@@ -239,11 +257,21 @@ export default function App() {
               }
             />
           )}
+
+          {owner && (
+            <RosterEditor
+              owner={owner}
+              wallet={wallet}
+              onError={(message) => setError(message)}
+              onNotice={(message) => setNotice(message)}
+              onOnboarding={setOnboarding}
+            />
+          )}
         </main>
       )}
 
       <footer>
-        Gateway <code>{GATEWAY_URL}</code> · Slices are stored by the Context402 Chunk service · ADR-0004 signing
+        Gateway <code>{GATEWAY_URL}</code> · Slices are stored by the Context402 Chunk service · Roles and Roster are Owner-signed ENS writes · ADR-0004, ADR-0018
       </footer>
     </div>
   );

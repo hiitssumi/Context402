@@ -18,7 +18,28 @@ npm run dev
 - Paste upload: title, tags, visibility, optional source date, text (`POST /v1/owners/:ens/slices`).
 - Inline edits: tags, visibility, source date (`PATCH /v1/slices/:id`).
 
-Roles/Roster editing, ENS writes, and onboarding are later parts.
+## What it does (part 2)
+
+- Lists the Owner's Roles from `context402-roles` and Members from `context402-members` plus each Member name's `hedera-account` and `context402-role`.
+- Edits Roles (add, rename, remove; tags; optional Query Quota as a whole number ≥ 0) and Members (add a label, Hedera account and Role; remove).
+- Validates the same way the Gateway does: Member labels `^[a-z0-9-]+$`, accounts `^\d+\.\d+\.\d+$`, and every Member's Role must exist.
+- Saves with the Owner wallet: only changed records are written, missing Member names are created under the Owner name, and each transaction is shown pending/confirmed with a Sepolia Etherscan link.
+- Removing a Member only drops it from `context402-members`; its ENS name stays, and the Gateway's 60s Roster cache bounds when access ends.
+
+The pure record parsing, validation and diffing live in `src/roster.ts` (`web/test/roster.test.ts`); ENS reads and Owner-signed writes live in `src/roster-chain.ts`. `VITE_ENS_ROOT` (default `context402.eth`) says which root the dashboard expects.
+
+## Onboarding (ask the builders to onboard you)
+
+The builders' wallet holds the root name, so a new Owner name is created and transferred by a script; after that the Owner wallet edits its own records:
+
+```sh
+cd chain
+npm run onboard -- <label> <your Owner wallet address>
+```
+
+This creates `<label>.context402.eth` with its own UserRegistry, writes the default records (no demo `description`), grants your wallet `ROLE_SET_TEXT` on the shared resolver and `ROLE_REGISTRAR` on your name so you can create Member subnames, then transfers the name to you. It is idempotent and refuses a name held by another wallet. See ADR-0018.
+
+If the connected wallet does not hold the name you entered, the dashboard shows this hint with your address filled in.
 
 ## Signing
 

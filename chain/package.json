@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "publish:sepolia": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.demo scripts/publish.ts",
+    "onboard": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.demo scripts/onboard.ts",
     "read-back": "tsx --env-file-if-exists=.env scripts/read-back.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

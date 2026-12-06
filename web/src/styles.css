@@ -339,6 +339,87 @@ textarea {
   gap: 0.9rem;
 }
 
+.roster {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.roles,
+.members,
+.txs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.role,
+.member {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.85rem;
+}
+
+.member-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+}
+
+.member-head button {
+  margin-left: auto;
+}
+
+.field.grow {
+  flex: 2 1 16rem;
+}
+
+.field.narrow {
+  flex: 0 1 9rem;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+.add-member {
+  border-top: 1px dashed var(--line);
+  padding-top: 0.9rem;
+}
+
+.save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.save-row .hint {
+  margin: 0;
+  flex: 1 1 18rem;
+}
+
+.txs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.badge.pending {
+  border-color: var(--warn-ink);
+  color: var(--warn-ink);
+}
+
+.badge.confirmed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 footer {
   margin-top: 2rem;
   padding-top: 1rem;
