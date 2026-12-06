@@ -1,0 +1,3 @@
+# Go for the Chunk and Inference services, TypeScript for the Gateway
+
+The Gateway (x402 paywall, Hedera payments, HCS Receipts, Refunds, Owner payouts, ENS reads, MCP) stays in TypeScript because the official x402, Hedera, and ENS libraries are TypeScript. The Chunk and Inference services have no dependency on those SDKs, so they are written in Go and called by the Gateway over internal HTTP. We chose this split knowing the end-to-end latency is dominated by LLM calls and Hedera settlement, not our own code; the team preferred Go for these services, and the HTTP boundary keeps each side independently replaceable.
