@@ -5,10 +5,11 @@ import { isAddress, isHex, verifyMessage } from "viem";
 /** Allowed clock skew between a signed request's timestamp and the Gateway clock. */
 export const MAX_SKEW_SECONDS = 60;
 
+export const sha256hex = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+
 /** The string every signed request signs: `METHOD|path|sha256hex(body)|ts` (ADR-0004). */
 export function canonicalRequest(method: string, path: string, rawBody: string | Buffer, ts: number): string {
-  const bodyHash = createHash("sha256").update(rawBody).digest("hex");
-  return `${method.toUpperCase()}|${path}|${bodyHash}|${ts}`;
+  return `${method.toUpperCase()}|${path}|${sha256hex(rawBody)}|${ts}`;
 }
 
 /** Raw request body captured by the JSON parser (needed to verify signatures). */

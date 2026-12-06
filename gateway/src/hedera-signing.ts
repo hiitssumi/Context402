@@ -2,7 +2,7 @@ import { PublicKey } from "@hashgraph/sdk";
 import type { NextFunction, Response } from "express";
 import { isHederaAccount, type AccountKey, type MirrorNode } from "./adapters/types.js";
 import { UpstreamError } from "./errors.js";
-import { canonicalRequest, MAX_SKEW_SECONDS, type RawBodyRequest } from "./signing.js";
+import { canonicalRequest, MAX_SKEW_SECONDS, sha256hex, type RawBodyRequest } from "./signing.js";
 
 const HEX = /^(0x)?([0-9a-fA-F]{2})+$/;
 
@@ -42,8 +42,9 @@ export function hederaSignature(mirror: MirrorNode, now: () => number, { optiona
       return void res.status(401).json({ error: "invalid signature" });
     }
     if (!optional) {
-      // Keyed by what was signed, not the signature bytes (ECDSA signatures are malleable).
-      const id = `${account}|${message}`;
+      // Keyed by what was signed, not the signature bytes (ECDSA signatures are malleable), plus any
+      // x402 payment: the paid retry of a 402 repeats the signed request (ADR-0011).
+      const id = `${account}|${message}|${sha256hex(req.get("payment-signature") ?? "")}`;
       // Entries go in roughly in expiry order: drop expired ones from the front.
       for (const [k, until] of seen) {
         if (until >= now()) break;

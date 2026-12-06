@@ -1,0 +1,111 @@
+// Testnet smoke (#6, not in the fast suite): real ENS, real Gateway, real HBAR.
+//   npm run smoke -- <owner ENS name>
+// Resolves the Owner's `agent-endpoint[web]` in ENS (GATEWAY_URL overrides it for a local Gateway), then:
+//   1. employee: signed Chunk query → 402 Capped Quote → pays over x402 → Chunks + Receipt, both checked on the mirror node
+//   2. intern: asks for a Slice its Role can't read → 403 + HCS rejection, never a 402
+// Env: SEPOLIA_RPC_URL, DEMO_EMPLOYEE_ACCOUNT/KEY, DEMO_INTERN_ACCOUNT/KEY (chain/.env.demo), optional GATEWAY_URL, MIRROR_NODE_URL.
+import { PrivateKey as SigningKey } from "@hashgraph/sdk";
+import { PrivateKey } from "@hiero-ledger/sdk";
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import { createClientHederaSigner } from "@x402/hedera";
+import { ExactHederaScheme } from "@x402/hedera/exact/client";
+import { createPublicClient, http } from "viem";
+import { sepolia } from "viem/chains";
+import { normalize } from "viem/ens";
+import { canonicalRequest } from "../src/signing.js";
+
+const env = (k: string) => {
+  const v = process.env[k];
+  if (!v) throw new Error(`missing env ${k}`);
+  return v;
+};
+const owner = normalize(process.argv[2] ?? env("SMOKE_OWNER"));
+const MIRROR = process.env.MIRROR_NODE_URL ?? "https://testnet.mirrornode.hedera.com/api/v1";
+
+interface Caller {
+  name: string;
+  account: string;
+  key: string; // DER
+}
+const employee: Caller = { name: "employee", account: env("DEMO_EMPLOYEE_ACCOUNT"), key: env("DEMO_EMPLOYEE_KEY") };
+const intern: Caller = { name: "intern", account: env("DEMO_INTERN_ACCOUNT"), key: env("DEMO_INTERN_KEY") };
+
+function check(ok: unknown, what: string): asserts ok {
+  if (!ok) throw new Error(`FAIL: ${what}`);
+  console.log(`  ✓ ${what}`);
+}
+
+// 0. Discover the Gateway from ENS.
+const ens = createPublicClient({ chain: sepolia, transport: http(process.env.SEPOLIA_RPC_URL) });
+const endpoint = await ens.getEnsText({ name: owner, key: "agent-endpoint[web]" });
+const base = process.env.GATEWAY_URL ?? (endpoint ? new URL(endpoint).origin : null);
+console.log(`${owner}: agent-endpoint[web] = ${endpoint}; using ${base}`);
+if (!base) throw new Error("no endpoint in ENS and no GATEWAY_URL");
+
+/** A request signed with the caller's Hedera key (ADR-0010), optionally with x402 headers. */
+async function call(who: Caller, method: "GET" | "POST", path: string, body?: unknown, headers: Record<string, string> = {}) {
+  const raw = body === undefined ? "" : JSON.stringify(body);
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = Buffer.from(SigningKey.fromStringDer(who.key).sign(Buffer.from(canonicalRequest(method, path, raw, ts)))).toString("hex");
+  return fetch(`${base}${path}`, {
+    method,
+    headers: { "content-type": "application/json", "x-c402-account": who.account, "x-c402-ts": String(ts), "x-c402-sig": sig, ...headers },
+    body: raw || undefined,
+  });
+}
+const catalog = async (who: Caller) => (await (await call(who, "GET", `/v1/owners/${owner}/catalog`)).json()) as { role: string; slices: { id: string; title: string }[] };
+
+/** Polls the mirror node until it has the transaction (it lags consensus by a few seconds). */
+async function mirrorTx(txId: string) {
+  for (let i = 0; i < 20; i++) {
+    const res = await fetch(`${MIRROR}/transactions/${txId}`);
+    if (res.ok) return ((await res.json()) as { transactions: { name: string; result: string }[] }).transactions[0];
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return null;
+}
+
+// 1. Employee pays for a Chunk query.
+console.log("employee: paid Chunk query");
+const empCatalog = await catalog(employee);
+check(empCatalog.role === "employee", `catalog role is employee (${empCatalog.slices.length} readable Slices)`);
+const query = { owner, query: process.env.SMOKE_QUERY ?? "handbook", k: 3 };
+const first = await call(employee, "POST", "/v1/chunks", query);
+check(first.status === 402, `unpaid query → 402 (got ${first.status})`);
+
+const signer = createClientHederaSigner(employee.account, PrivateKey.fromStringDer(employee.key));
+const client = new x402HTTPClient(
+  new x402Client().setSpendControls({ allowedAssets: [{ network: "hedera:testnet", asset: "0.0.0" }] }).register("hedera:*", new ExactHederaScheme(signer)),
+);
+const required = client.getPaymentRequiredResponse((n) => first.headers.get(n), await first.json());
+const accepted = required.accepts[0];
+check(accepted.asset === "0.0.0" && accepted.maxTimeoutSeconds === 120, `Capped Quote ${accepted.amount} tinybars to ${accepted.payTo}, valid 120s`);
+const payment = await client.createPaymentPayload(required);
+const paid = await call(employee, "POST", "/v1/chunks", query, client.encodePaymentSignatureHeader(payment) as Record<string, string>);
+const result = (await paid.json()) as {
+  chunks?: { citation: { title: string } }[];
+  settlement?: { txId: string; hashscanUrl: string };
+  receipt?: { txId: string; hashscanUrl: string } | null;
+  error?: string;
+};
+check(paid.status === 200, `paid query → 200 (got ${paid.status} ${result.error ?? ""})`);
+check(result.chunks && result.chunks.length > 0, `${result.chunks?.length} Chunks, cited: ${[...new Set(result.chunks?.map((c) => c.citation.title))].join(", ")}`);
+const settleTx = await mirrorTx(result.settlement!.txId);
+check(settleTx?.name === "CRYPTOTRANSFER" && settleTx.result === "SUCCESS", `settlement on mirror node: ${result.settlement!.hashscanUrl}`);
+check(result.receipt, "Receipt written");
+const receiptTx = await mirrorTx(result.receipt.txId);
+check(receiptTx?.name === "CONSENSUSSUBMITMESSAGE" && receiptTx.result === "SUCCESS", `Receipt on HCS: ${result.receipt.hashscanUrl}`);
+
+// 2. Intern asks for a Slice only the employee may read: 403 + HCS rejection, no 402.
+console.log("intern: forbidden Slice");
+const internIds = new Set((await catalog(intern)).slices.map((s) => s.id));
+const forbidden = empCatalog.slices.find((s) => !internIds.has(s.id));
+check(forbidden, `a Slice the intern can't read: ${forbidden?.title}`);
+const denied = await call(intern, "POST", "/v1/chunks", { ...query, sliceIds: [forbidden.id] });
+const rejection = (await denied.json()) as { rejection?: { txId: string; hashscanUrl: string } | null };
+check(denied.status === 403 && !denied.headers.get("payment-required"), `→ 403 with no payment asked (got ${denied.status})`);
+check(rejection.rejection, "rejection written");
+const rejectTx = await mirrorTx(rejection.rejection.txId);
+check(rejectTx?.result === "SUCCESS", `rejection on HCS: ${rejection.rejection.hashscanUrl}`);
+
+console.log("smoke OK");

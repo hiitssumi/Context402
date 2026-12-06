@@ -1,5 +1,6 @@
 // Adapter interfaces: every outside system the Gateway talks to.
 // Each has an in-memory fake (./fakes.ts) used by Gateway-seam tests.
+import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 
 export type HederaAccountId = string; // "0.0.1234"
 export const isHederaAccount = (s: string): s is HederaAccountId => /^\d+\.\d+\.\d+$/.test(s);
@@ -7,10 +8,13 @@ export const isHederaAccount = (s: string): s is HederaAccountId => /^\d+\.\d+\.
 export type AccountKey = { type: "ED25519" | "ECDSA_SECP256K1"; key: string };
 export type Tinybars = bigint;
 
-/** x402 facilitator (Blocky402): verifies and settles payments. */
+/** x402 facilitator (Blocky402): payment requirements, verification and settlement of HBAR payments. */
 export interface Facilitator {
-  verify(payment: unknown, requirements: unknown): Promise<{ valid: boolean; payer?: HederaAccountId; reason?: string }>;
-  settle(payment: unknown, requirements: unknown): Promise<{ success: boolean; txId?: string; payer?: HederaAccountId; reason?: string }>;
+  /** `exact` requirements for `amount` tinybars of HBAR to the Gateway account; `extra` is echoed back by the payer. */
+  requirements(amount: Tinybars, extra: Record<string, string>): Promise<PaymentRequirements>;
+  verify(payment: PaymentPayload, requirements: PaymentRequirements): Promise<{ valid: boolean; payer?: HederaAccountId; reason?: string }>;
+  /** On success `txId` is mirror-node form (`0.0.x-<sec>-<nanos>`). */
+  settle(payment: PaymentPayload, requirements: PaymentRequirements): Promise<{ success: boolean; txId?: string; payer?: HederaAccountId; reason?: string }>;
 }
 
 /** Writes to Hedera as the Gateway account: HCS messages and HBAR transfers. */

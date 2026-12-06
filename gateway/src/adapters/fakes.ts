@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { ImportError } from "../import-error.js";
 import { NOT_SHARED } from "./drive.js";
 import { AesGcmSecretBox } from "../secret-box.js";
+import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import type {
   ChatMessage,
   ChunkHit,
@@ -27,17 +28,26 @@ import type {
 } from "./types.js";
 
 export class FakeFacilitator implements Facilitator {
+  payTo: HederaAccountId = "0.0.5000";
+  /** The account debited by the payment's transfer (the facilitator reports it as payer). */
   payer: HederaAccountId = "0.0.1001";
-  settled: unknown[] = [];
-  private txSeq = 0;
+  settleFails = false;
+  verified: PaymentPayload[] = [];
+  settled: PaymentPayload[] = [];
 
-  async verify() {
+  async requirements(amount: Tinybars, extra: Record<string, string>): Promise<PaymentRequirements> {
+    return { scheme: "exact", network: "hedera:testnet", asset: "0.0.0", amount: String(amount), payTo: this.payTo, maxTimeoutSeconds: 120, extra: { ...extra, feePayer: "0.0.7162784" } };
+  }
+
+  async verify(payment: PaymentPayload) {
+    this.verified.push(payment);
     return { valid: true, payer: this.payer };
   }
 
-  async settle(payment: unknown) {
+  async settle(payment: PaymentPayload) {
+    if (this.settleFails) return { success: false, reason: "transaction_failed" };
     this.settled.push(payment);
-    return { success: true, payer: this.payer, txId: `0.0.1001@1700000000.${++this.txSeq}` };
+    return { success: true, payer: this.payer, txId: `0.0.7162784-1700000000-${String(this.settled.length).padStart(9, "0")}` };
   }
 }
 

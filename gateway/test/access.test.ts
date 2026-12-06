@@ -228,7 +228,7 @@ describe("POST /v1/chunks Access Check", () => {
 
   it("lets an allowed caller past the Access Check without writing a rejection", async () => {
     const res = await signed("POST", path, employee, { owner: OWNER, query: "meals", k: 5, sliceIds: [expenses.id, pricing.id] });
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(402);
     expect(deps.hedera.messages).toHaveLength(0);
   });
 

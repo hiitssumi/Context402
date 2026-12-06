@@ -20,4 +20,4 @@ The Access Check needs to know which Hedera account is calling before any price 
 - Callers need the Hedera SDK (or equivalent) to sign; MCP wraps this for Members.
 - Mirror-node lag: a brand-new account may 401 for a few seconds.
 - Roster edits take up to 60s to apply. The Roster cache holds at most 1000 Owners (oldest dropped).
-- Unlike Owner routes (ADR-0004), a caller request can cost the Gateway an HCS write, so each signed request on a signature-required route is accepted once within its skew window (in-process; a replay gets 401). A caller with a funded account can still send many distinct rejected requests: rate limiting is left to the deploy (#7).
+- Unlike Owner routes (ADR-0004), a caller request can cost the Gateway an HCS write, so each signed request on a signature-required route is accepted once within its skew window (in-process; a replay gets 401). The x402 `PAYMENT-SIGNATURE` header counts as part of the request (ADR-0011). A caller with a funded account can still send many distinct rejected requests: rate limiting is left to the deploy (#7).

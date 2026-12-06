@@ -12,3 +12,5 @@
 - Before starting a ticket, `git fetch` and check the issue/PR state: teammates work in parallel (#3 was merged by hiitssumi while a duplicate was being built).
 - No Sepolia key for the real root? Publish under a test root (`ENS_ROOT=<test>.eth`) from a scratch copy with an empty deployments file; never point another wallet at the shared `deployments/sepolia.json`.
 - HashScan has no per-HCS-message page: link `/testnet/transaction/<account>-<sec>-<nanos9>` (mirror-format tx id).
+- x402 2.x: `@x402/core/http` `encode*Header` return a string (set it under `PAYMENT-*` yourself); the client's `x402HTTPClient.encodePaymentSignatureHeader` returns a headers object. HBAR price must be `{asset:"0.0.0", amount:<tinybars>}` (money strings reject 0.0.0).
+- A per-request replay guard must let the x402 paid retry through: it repeats the signed request, often in the same second.
