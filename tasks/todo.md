@@ -274,3 +274,26 @@ Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-
 - Source link is a link only for `http:`/`https:` URLs (parsed with `new URL`, rendered with `rel="noopener noreferrer"`); anything else is plain text.
 - Gateway test no longer imports `web/`: the canonical contract test moved to `web/test/gateway-contract.test.ts` (imports the Gateway's `canonicalRequest`, plus a fixed literal vector), so the Gateway CI job does not install `web`.
 - `web/App.tsx` split into `OwnerForm`, `UploadForm`, and `SliceCard` (owning its draft state), with `patch.ts`/`url.ts`/`format.ts`; the stale `{ ...draft, tags }` closure and the shared `drafts` map are gone.
+
+## #18 README + AI-use docs (branch `ticket/18-readme`)
+
+Documentation only; no code or behaviour changes.
+
+Merged `origin/main` (PR #34): README documents the `web/` Owner dashboard and how to run it, `GET /v1/owners/:ens/slices`, `CORS_ORIGIN`, ADR-0017 and the `web/` repo layout; the "no dashboard" claims and the MCP mention are gone. `docs/ai-use.md` drops the MCP server claim.
+
+- [x] README: what it is, testnet-only warning, flow, Mermaid architecture, ENS records
+- [x] README: economic model from code/ADRs (Step prices, Capped Quote, Refund, cap hit, Owner payout, Qualifying Revenue, Query Quota, who pays network fees)
+- [x] README: honest off-chain costs (OpenCode Go inference/embeddings, Neon, hosting) and what is/isn't metered
+- [x] README: API reference, setup per package, tests, smoke script, chain demo scripts
+- [x] README: verify section with HashScan topic/account links; `/ledger`
+- [x] README: repo layout, ADR index, status/limits (single Gateway instance, in-memory quotes/quota, deploy pending, placeholder accounts)
+- [x] `docs/ai-use.md`: tools/models, work organisation, prompts/specs in repo, product LLM use, honest limits
+- [x] Relative-link check; facts checked against `context402-plan.md`, `GLOSSARY.md`, ADRs, `tasks/todo.md` and code
+- [x] Commit + push `ticket/18-readme` (no PR per instruction)
+
+### Review (#18)
+- README now covers the acceptance criteria: setup, architecture, economic model, testnet-only, HashScan links. Off-chain LLM/embedding costs are disclosed as builder-paid and not in Step prices.
+- `docs/ai-use.md` names Claude Code/Claude Opus 5.5 and OpenCode Go DeepSeek for implementation, plus the product's OpenCode Go inference/embeddings, and points at the real spec files.
+- Live ids cited: topic `0.0.11762143`, Gateway `0.0.11762141`, Outside Agent `0.0.11762142`, payout `0.0.11761657`, Members `0.0.11761655`/`0.0.11761656`, Blocky402 fee payer `0.0.7162784`, test root `demo.c402test.eth`.
+- Left out: hard-coded transaction links (no transaction ids in `tasks/todo.md`); the Gateway generates them in responses and on `/ledger`. No live public Gateway URL (deploy pending), and no mainnet claims.
+- No tests run for this ticket (Markdown only); link check passed.
