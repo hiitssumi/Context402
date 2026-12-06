@@ -6,6 +6,8 @@ import type { Notion, NotionPage } from "./types.js";
 
 type NotionClient = Pick<Client, "users" | "search" | "pages">;
 
+const UNSEEN = [APIErrorCode.ObjectNotFound, APIErrorCode.RestrictedResource, APIErrorCode.ValidationError];
+
 export class NotionApi implements Notion {
   constructor(private client: (token: string) => NotionClient = (auth) => new Client({ auth })) {}
 
@@ -29,19 +31,17 @@ export class NotionApi implements Notion {
 
   async getPage(token: string, pageId: string) {
     const api = this.client(token);
-    try {
-      const [page, md] = await this.call(() =>
-        Promise.all([api.pages.retrieve({ page_id: pageId }), api.pages.retrieveMarkdown({ page_id: pageId })]),
-      );
-      if (!isFullPage(page)) return null;
-      if (md.truncated) throw new ImportError(`page "${titleOf(page)}" is too large to import in full`);
-      return { ...toNotionPage(page), markdown: md.markdown };
-    } catch (err) {
+    const fetched = await this.call(() =>
+      Promise.all([api.pages.retrieve({ page_id: pageId }), api.pages.retrieveMarkdown({ page_id: pageId })]),
+    ).catch((err) => {
       // Unknown, unshared, or malformed page id: the integration cannot see that page.
-      const unseen = [APIErrorCode.ObjectNotFound, APIErrorCode.RestrictedResource, APIErrorCode.ValidationError];
-      if (isNotionClientError(err) && unseen.includes(err.code as APIErrorCode)) return null;
+      if (isNotionClientError(err) && UNSEEN.includes(err.code as APIErrorCode)) return null;
       throw err;
-    }
+    });
+    if (!fetched || !isFullPage(fetched[0])) return null;
+    const [page, md] = fetched;
+    if (md.truncated) throw new ImportError(`page "${titleOf(page)}" is too large to import in full`);
+    return { ...toNotionPage(page), markdown: md.markdown };
   }
 
   /** Maps a rejected token to ImportError (400); other Notion failures propagate. */

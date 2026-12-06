@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
-import type { Deps, NewSlice, SliceSource, SliceUpdate } from "./adapters/types.js";
+import type { Deps, NewSlice, SliceSource, SliceUpdate, Visibility } from "./adapters/types.js";
 import { ImportError } from "./import-error.js";
 import { extractPdfText } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
@@ -66,8 +66,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
       owner: ens,
       title: body.title.trim(),
       text,
-      tags: body.tags ?? [],
-      visibility: body.visibility ?? "private",
+      ...ownerSliceFields(body),
       source,
       sourceUrl: null,
       sourceUpdatedAt: body.sourceUpdatedAt ?? null,
@@ -102,9 +101,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     const { pageIds } = body;
     const errors = [
       ...validateUpdate(body),
-      ...(Array.isArray(pageIds) && pageIds.length > 0 && pageIds.length <= MAX_NOTION_PAGES && pageIds.every(nonEmptyString)
-        ? []
-        : [`pageIds must be 1..${MAX_NOTION_PAGES} page ids`]),
+      ...(validPageIds(pageIds) ? [] : [`pageIds must be 1..${MAX_NOTION_PAGES} page ids`]),
     ];
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
@@ -113,7 +110,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     // keeps the Slices already stored (there is no rollback).
     const token = await notionToken(ens);
     const pages = [];
-    for (const id of pageIds as string[]) {
+    for (const id of pageIds) {
       const page = await deps.notion.getPage(token, id);
       if (!page) throw new ImportError(`page ${id} is not shared with the Notion integration`);
       if (!page.markdown.trim()) throw new ImportError(`page "${page.title}" has no text`);
@@ -127,8 +124,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
           owner: ens,
           title: page.title,
           text: page.markdown,
-          tags: body.tags ?? [],
-          visibility: body.visibility ?? "private",
+          ...ownerSliceFields(body),
           source: "notion",
           sourceUrl: page.url,
           sourceUpdatedAt: body.sourceUpdatedAt ?? page.lastEditedTime,
@@ -162,6 +158,15 @@ export function ownerRoutes(deps: Deps, now: () => number) {
 
 /** Most Notion pages one import may take (each is embedded on the request path). */
 const MAX_NOTION_PAGES = 20;
+
+function validPageIds(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length > 0 && v.length <= MAX_NOTION_PAGES && v.every(nonEmptyString);
+}
+
+/** The Owner-set Slice fields every import takes, with their defaults (validated by validateUpdate). */
+function ownerSliceFields(body: Record<string, unknown>): Pick<NewSlice, "tags" | "visibility"> {
+  return { tags: (body.tags as string[]) ?? [], visibility: (body.visibility as Visibility) ?? "private" };
+}
 
 function nonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim() !== "";
