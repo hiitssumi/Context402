@@ -39,7 +39,8 @@ export interface SliceSummary {
   title: string;
   tags: string[];
   visibility: string;
-  sourceUpdatedAt: string;
+  /** RFC 3339 as asserted by the Owner, or null when the source date is unset. */
+  sourceUpdatedAt: string | null;
 }
 
 export interface CatalogResult {
@@ -175,7 +176,7 @@ function slice(raw: unknown): SliceSummary {
     title: String(s.title ?? ""),
     tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
     visibility: String(s.visibility ?? ""),
-    sourceUpdatedAt: String(s.sourceUpdatedAt ?? ""),
+    sourceUpdatedAt: typeof s.sourceUpdatedAt === "string" ? s.sourceUpdatedAt : null,
   };
 }
 

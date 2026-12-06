@@ -83,6 +83,22 @@ describe("list_slices", () => {
     expect(fake.requests[0].headers["x-c402-account"]).toBe(account);
     expect(signedRequests(fake.requests, publicKey)).toBe(true);
   });
+
+  it("passes a null sourceUpdatedAt through instead of coercing it to an empty string", async () => {
+    const fake = await fakeGateway((_req, res) =>
+      json(res, 200, {
+        owner: "demo.context402.eth",
+        account: "0.0.5005",
+        role: "employee",
+        slices: [{ id: "s1", title: "Handbook", tags: ["hr"], visibility: "private", sourceUpdatedAt: null }],
+      }),
+    );
+    const { ctx } = testContext(fake.url);
+
+    const catalog = await listSlices(ctx);
+
+    expect(catalog.slices).toEqual([{ id: "s1", title: "Handbook", tags: ["hr"], visibility: "private", sourceUpdatedAt: null }]);
+  });
 });
 
 describe("query_context", () => {
