@@ -14,6 +14,7 @@ const DOC_LINK = "https://docs.google.com/document/d/1DocDocDocDocDocDocDocDoc/e
 const TXT_LINK = "https://drive.google.com/file/d/1TxtTxtTxtTxtTxtTxtTxt/view?usp=sharing";
 const PDF_LINK = "https://drive.google.com/file/d/1PdfPdfPdfPdfPdfPdfPdf/view?usp=sharing";
 const ZIP_LINK = "https://drive.google.com/file/d/1ZipZipZipZipZipZipZip/view?usp=sharing";
+const DOC_URL = "https://docs.google.com/document/d/1DocDocDocDocDocDocDocDoc";
 
 let deps: ReturnType<typeof fakeDeps>;
 let owner: PrivateKeyAccount;
@@ -34,11 +35,12 @@ beforeEach(async () => {
   deps.drive.files.set(DOC_LINK, {
     name: "Expense policy",
     mimeType: "text/plain",
-    bytes: Buffer.from("# Meals\nUp to 40 USD per day.\n\n# Travel\nEconomy only."),
+    bytes: Buffer.from("\uFEFF# Meals\nUp to 40 USD per day.\n\n# Travel\nEconomy only."),
+    url: DOC_URL,
   });
-  deps.drive.files.set(TXT_LINK, { name: "faq.md", mimeType: "text/markdown", bytes: Buffer.from("Laptops ship on day one.") });
-  deps.drive.files.set(PDF_LINK, { name: "handbook.pdf", mimeType: "application/pdf", bytes: await pdfBytes(["Badges at reception."]) });
-  deps.drive.files.set(ZIP_LINK, { name: "archive.zip", mimeType: "application/zip", bytes: Buffer.from("PK..") });
+  deps.drive.files.set(TXT_LINK, { name: "faq.md", mimeType: "text/markdown", bytes: Buffer.from("Laptops ship on day one."), url: "https://drive.google.com/file/d/1TxtTxtTxtTxtTxtTxtTxt" });
+  deps.drive.files.set(PDF_LINK, { name: "handbook.pdf", mimeType: "application/pdf", bytes: await pdfBytes(["Badges at reception."]), url: "https://drive.google.com/file/d/1PdfPdfPdfPdfPdfPdfPdf" });
+  deps.drive.files.set(ZIP_LINK, { name: "archive.zip", mimeType: "application/zip", bytes: Buffer.from("PK.."), url: "https://drive.google.com/file/d/1ZipZipZipZipZipZipZip" });
   app = createApp(deps, { now: () => NOW * 1000 });
 });
 
@@ -47,7 +49,7 @@ function signed(body: unknown, signer = owner) {
 }
 
 describe("POST /v1/owners/:ens/import/drive", () => {
-  it("imports a shared Google Doc as a Slice with the link as its source", async () => {
+  it("imports a shared Google Doc as a Slice with the canonical link as its source", async () => {
     const res = await signed({ link: DOC_LINK, tags: ["ops"], visibility: "published", sourceUpdatedAt: "2026-12-01T10:00:00Z" });
 
     expect(res.status).toBe(201);
@@ -58,13 +60,13 @@ describe("POST /v1/owners/:ens/import/drive", () => {
         tags: ["ops"],
         visibility: "published",
         source: "drive",
-        sourceUrl: DOC_LINK,
+        sourceUrl: DOC_URL,
         sourceUpdatedAt: "2026-12-01T10:00:00Z",
       },
       chunks: 2,
     });
-    const hits = await deps.chunkService.search([res.body.slice.id], "travel", 5);
-    expect(hits.map((h) => h.text)).toEqual(["# Travel\nEconomy only."]);
+    const hits = await deps.chunkService.search([res.body.slice.id], "meals travel", 5);
+    expect(hits.map((h) => h.text)).toEqual(["# Meals\nUp to 40 USD per day.", "# Travel\nEconomy only."]); // BOM stripped
   });
 
   it("imports a shared text file, using the Owner's title when given", async () => {
@@ -95,7 +97,7 @@ describe("POST /v1/owners/:ens/import/drive", () => {
   });
 
   it("rejects an empty file with 400", async () => {
-    deps.drive.files.set(TXT_LINK, { name: "empty.txt", mimeType: "text/plain", bytes: Buffer.from(" \n ") });
+    deps.drive.files.set(TXT_LINK, { name: "empty.txt", mimeType: "text/plain", bytes: Buffer.from(" \n "), url: "https://drive.google.com/file/d/1TxtTxtTxtTxtTxtTxtTxt" });
     const res = await signed({ link: TXT_LINK });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/empty/);

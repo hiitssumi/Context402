@@ -86,8 +86,11 @@ export interface Notion {
 
 export interface DriveFile {
   name: string;
-  mimeType: string; // e.g. text/plain (a Google Doc is exported as text), application/pdf
+  /** Lowercase, no parameters: e.g. text/plain (a Google Doc is exported as text), application/pdf. */
+  mimeType: string;
   bytes: Buffer;
+  /** Canonical link to the file, stored as the Slice's sourceUrl. */
+  url: string;
 }
 
 /** Google Drive by shared link, no OAuth. A private, missing, or malformed link throws ImportError. */

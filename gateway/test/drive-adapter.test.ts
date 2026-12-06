@@ -1,34 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { downloadUrl, GoogleDrive, MAX_DRIVE_BYTES } from "../src/adapters/drive.js";
+import { GoogleDrive, MAX_DRIVE_BYTES, parseDriveLink } from "../src/adapters/drive.js";
 import { ImportError } from "../src/import-error.js";
 
 // The real Drive adapter, with fetch stubbed.
 
 const ID = "1AbCdEfGhIjKlMnOpQrStUv";
+const FILE_LINK = `https://drive.google.com/file/d/${ID}/view?usp=sharing`;
+const DOWNLOAD = `https://drive.google.com/uc?export=download&id=${ID}`;
+const EXPORT = `https://docs.google.com/document/d/${ID}/export?format=txt`;
 
-function respond(body: string | Buffer, init: { status?: number; headers?: Record<string, string>; url?: string } = {}) {
+interface Reply {
+  body?: string | Buffer | ReadableStream;
+  status?: number;
+  headers?: Record<string, string>;
+  url?: string; // final URL after redirects
+}
+
+/** A fetch stub answering each requested URL from `replies` (default: 404). */
+function driveWith(replies: Record<string, Reply>) {
   const calls: string[] = [];
   const fetchFn = (async (url: string) => {
     calls.push(url);
-    const res = new Response(typeof body === "string" ? body : new Uint8Array(body), { status: init.status ?? 200, headers: init.headers });
-    Object.defineProperty(res, "url", { value: init.url ?? url });
+    const r = replies[url] ?? { status: 404 };
+    const body = typeof r.body === "string" || r.body instanceof ReadableStream ? r.body : r.body && new Uint8Array(r.body);
+    const res = new Response(body ?? null, { status: r.status ?? 200, headers: r.headers });
+    Object.defineProperty(res, "url", { value: r.url ?? url });
     return res;
   }) as unknown as typeof fetch;
   return { drive: new GoogleDrive(fetchFn), calls };
 }
 
-describe("downloadUrl", () => {
-  it("exports a Google Doc as text and downloads Drive files by id", () => {
-    expect(downloadUrl(`https://docs.google.com/document/d/${ID}/edit?usp=sharing`)).toEqual({
-      url: `https://docs.google.com/document/d/${ID}/export?format=txt`,
-      googleDoc: true,
-    });
-    for (const link of [
-      `https://drive.google.com/file/d/${ID}/view?usp=sharing`,
-      `https://drive.google.com/open?id=${ID}`,
-      `https://drive.google.com/uc?id=${ID}&export=download`,
-    ]) {
-      expect(downloadUrl(link)).toEqual({ url: `https://drive.google.com/uc?export=download&id=${ID}`, googleDoc: false });
+/** A body of `n` bytes with no content-length (chunked). */
+function chunked(n: number): ReadableStream {
+  let sent = 0;
+  return new ReadableStream({
+    pull(c) {
+      const size = Math.min(1024 * 1024, n - sent);
+      if (size <= 0) return c.close();
+      sent += size;
+      c.enqueue(new Uint8Array(size));
+    },
+  });
+}
+
+describe("parseDriveLink", () => {
+  it("takes the file id from Docs and Drive links and gives a canonical link", () => {
+    for (const link of [`https://docs.google.com/document/d/${ID}/edit?usp=sharing`, `https://docs.google.com/document/u/0/d/${ID}/edit`]) {
+      expect(parseDriveLink(link)).toEqual({ id: ID, googleDoc: true, canonical: `https://docs.google.com/document/d/${ID}` });
+    }
+    for (const link of [FILE_LINK, `https://drive.google.com/open?id=${ID}`, `https://drive.google.com/uc?id=${ID}&export=download`]) {
+      expect(parseDriveLink(link)).toEqual({ id: ID, googleDoc: false, canonical: `https://drive.google.com/file/d/${ID}` });
     }
   });
 
@@ -40,54 +61,78 @@ describe("downloadUrl", () => {
       `https://drive.google.com.evil.example/file/d/${ID}`,
       "https://drive.google.com/drive/folders/abc",
       `https://docs.google.com/spreadsheets/d/${ID}/edit`,
+      `https://drive.google.com/open?id=${ID}%26x=1`,
     ]) {
-      expect(() => downloadUrl(link), link).toThrow(ImportError);
+      expect(() => parseDriveLink(link), link).toThrow(ImportError);
     }
   });
 });
 
 describe("GoogleDrive.fetchFile", () => {
-  const fileLink = `https://drive.google.com/file/d/${ID}/view`;
-
-  it("returns a shared PDF with its name from Content-Disposition", async () => {
-    const { drive, calls } = respond(Buffer.from("%PDF-1.7 ..."), {
-      headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="handbook.pdf"; filename*=UTF-8''hand%20book.pdf` },
+  it("returns a shared PDF with its name from Content-Disposition and the canonical link", async () => {
+    const { drive, calls } = driveWith({
+      [DOWNLOAD]: {
+        body: "%PDF-1.7 ...",
+        headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="handbook.pdf"; filename*=UTF-8''hand%20book.pdf` },
+        url: "https://drive.usercontent.google.com/download?id=x",
+      },
     });
-    const file = await drive.fetchFile(fileLink);
-    expect(calls).toEqual([`https://drive.google.com/uc?export=download&id=${ID}`]);
-    expect(file).toMatchObject({ name: "hand book.pdf", mimeType: "application/pdf" });
+    const file = await drive.fetchFile(FILE_LINK);
+    expect(calls).toEqual([DOWNLOAD]);
+    expect(file).toMatchObject({ name: "hand book.pdf", mimeType: "application/pdf", url: `https://drive.google.com/file/d/${ID}` });
     expect(file.bytes.toString()).toBe("%PDF-1.7 ...");
   });
 
-  it("names an exported Google Doc after the doc, without the .txt", async () => {
-    const { drive } = respond("Body", {
-      headers: { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="Expense policy.txt"` },
+  it("guesses the type from the file name when Drive says application/octet-stream", async () => {
+    const { drive } = driveWith({
+      [DOWNLOAD]: { body: "# FAQ", headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="faq.md"` } },
     });
-    expect(await drive.fetchFile(`https://docs.google.com/document/d/${ID}/edit`)).toMatchObject({
-      name: "Expense policy",
-      mimeType: "text/plain",
-    });
+    expect((await drive.fetchFile(FILE_LINK)).mimeType).toBe("text/markdown");
   });
 
-  it("reports a private link: sign-in redirect, error status, or an HTML page instead of the file", async () => {
-    const cases = [
-      respond("<html>sign in</html>", { headers: { "content-type": "text/html" }, url: "https://accounts.google.com/ServiceLogin" }),
-      respond("", { status: 403 }),
-      respond("", { status: 404 }),
-      respond("<html>request access</html>", { headers: { "content-type": "text/html; charset=utf-8" } }),
-    ];
-    for (const { drive } of cases) {
-      await expect(drive.fetchFile(fileLink)).rejects.toThrow(/not shared with anyone with the link/);
+  it("names an exported Google Doc after the doc, without the .txt", async () => {
+    const { drive } = driveWith({
+      [EXPORT]: { body: "Body", headers: { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="Expense policy.txt"` } },
+    });
+    expect(await drive.fetchFile(`https://docs.google.com/document/d/${ID}/edit`)).toMatchObject({ name: "Expense policy", mimeType: "text/plain" });
+  });
+
+  it("exports a native Google Doc shared by a drive.google.com link", async () => {
+    const { drive, calls } = driveWith({
+      [DOWNLOAD]: { body: "<html>can't download</html>", headers: { "content-type": "text/html" } },
+      [EXPORT]: { body: "Doc text", headers: { "content-type": "text/plain", "content-disposition": `attachment; filename="Policy.txt"` } },
+    });
+    expect(await drive.fetchFile(FILE_LINK)).toMatchObject({ name: "Policy", mimeType: "text/plain" });
+    expect(calls).toEqual([DOWNLOAD, EXPORT]);
+  });
+
+  it("reports a private link: sign-in redirect, error status, or a web page instead of the file", async () => {
+    const login = { body: "<html>sign in</html>", headers: { "content-type": "text/html" }, url: "https://accounts.google.com/ServiceLogin" };
+    for (const replies of <Record<string, Reply>[]>[
+      { [DOWNLOAD]: login, [EXPORT]: login },
+      { [DOWNLOAD]: { status: 403 } },
+      {},
+      { [DOWNLOAD]: { body: "<html>request access</html>", headers: { "content-type": "text/html; charset=utf-8" } } },
+    ]) {
+      await expect(driveWith(replies).drive.fetchFile(FILE_LINK)).rejects.toThrow(/not shared with anyone with the link/);
     }
   });
 
-  it("refuses a file over the size limit", async () => {
-    const { drive } = respond("x", { headers: { "content-type": "text/plain", "content-length": String(MAX_DRIVE_BYTES + 1) } });
-    await expect(drive.fetchFile(fileLink)).rejects.toThrow(/larger than 10MB/);
+  it("says so when Drive's virus-scan page stands in for a large file", async () => {
+    const page = { body: "<html>Google Drive can't scan this file for viruses.</html>", headers: { "content-type": "text/html" } };
+    await expect(driveWith({ [DOWNLOAD]: page }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/too large for Drive's virus scan/);
   });
 
-  it("lets other Drive failures through as errors (500, not a 400)", async () => {
-    const { drive } = respond("", { status: 500 });
-    await expect(drive.fetchFile(fileLink)).rejects.not.toBeInstanceOf(ImportError);
+  it("refuses a file over the size limit, with or without a content-length", async () => {
+    const declared = { body: "x", headers: { "content-type": "text/plain", "content-length": String(MAX_DRIVE_BYTES + 1) } };
+    await expect(driveWith({ [DOWNLOAD]: declared }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/larger than 10MB/);
+    const streamed = { body: chunked(MAX_DRIVE_BYTES + 1), headers: { "content-type": "text/plain" } };
+    await expect(driveWith({ [DOWNLOAD]: streamed }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/larger than 10MB/);
+  });
+
+  it("refuses a redirect off Google, and lets other Drive failures through as errors (500)", async () => {
+    const offsite = { body: "x", headers: { "content-type": "text/plain" }, url: "https://evil.example/x" };
+    await expect(driveWith({ [DOWNLOAD]: offsite }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/off Google/);
+    await expect(driveWith({ [DOWNLOAD]: { status: 500 } }).drive.fetchFile(FILE_LINK)).rejects.not.toBeInstanceOf(ImportError);
   });
 });

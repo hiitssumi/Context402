@@ -175,7 +175,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
         text,
         ...ownerSliceFields(body),
         source: "drive",
-        sourceUrl: body.link.trim(),
+        sourceUrl: file.url,
         sourceUpdatedAt: body.sourceUpdatedAt ?? null,
         demo: false,
       }),
@@ -187,11 +187,10 @@ export function ownerRoutes(deps: Deps, now: () => number) {
 
 /** Text of a Drive file: a Google Doc (exported as text), a text file, or a PDF. */
 async function driveFileText(file: DriveFile): Promise<string> {
-  const type = file.mimeType.split(";")[0].trim().toLowerCase();
   let text: string;
-  if (type === "application/pdf") text = await extractPdfTextFromBytes(file.bytes);
-  else if (type.startsWith("text/")) text = file.bytes.toString("utf8");
-  else throw new ImportError(`file type ${type} is not supported (Google Docs, text, or PDF only)`);
+  if (file.mimeType === "application/pdf") text = await extractPdfTextFromBytes(file.bytes);
+  else if (file.mimeType.startsWith("text/")) text = file.bytes.toString("utf8").replace(/^\uFEFF/, ""); // Docs exports start with a BOM
+  else throw new ImportError(`file type ${file.mimeType} is not supported (Google Docs, text, or PDF only)`);
   if (!text.trim()) throw new ImportError(`"${file.name}" is empty`);
   return text;
 }

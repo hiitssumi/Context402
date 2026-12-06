@@ -1,20 +1,21 @@
 // In-memory fakes for every adapter. Tests mutate their public fields to set up scenarios.
 import { randomBytes, randomUUID } from "node:crypto";
 import { ImportError } from "../import-error.js";
+import { NOT_SHARED } from "./drive.js";
 import { AesGcmSecretBox } from "../secret-box.js";
 import type {
   ChatMessage,
   ChunkHit,
   ChunkService,
   Deps,
+  Drive,
+  DriveFile,
   EnsResolver,
   Facilitator,
   HederaAccountId,
   HederaWriter,
   InferenceService,
   MirrorNode,
-  Drive,
-  DriveFile,
   NewSlice,
   Notion,
   NotionPage,
@@ -187,7 +188,7 @@ export class FakeDrive implements Drive {
 
   async fetchFile(link: string) {
     const file = this.files.get(link);
-    if (!file) throw new ImportError("Drive link is not shared with anyone with the link (or does not exist)");
+    if (!file) throw new ImportError(NOT_SHARED);
     return { ...file, bytes: Buffer.from(file.bytes) };
   }
 }
