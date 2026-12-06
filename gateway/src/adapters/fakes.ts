@@ -46,9 +46,14 @@ export class FakeHederaWriter implements HederaWriter {
   messages: string[] = [];
   transfers: { to: HederaAccountId; amount: Tinybars; memo: string; txId: string }[] = [];
 
+  /** When set, submitMessage throws it. */
+  failWith: Error | null = null;
+
   async submitMessage(message: string) {
+    if (this.failWith) throw this.failWith;
     this.messages.push(message);
-    return { topicId: this.topicId, sequence: this.messages.length };
+    const sequence = this.messages.length;
+    return { topicId: this.topicId, sequence, txId: `0.0.1001-1700000000-${String(sequence).padStart(9, "0")}` };
   }
 
   async transfer(to: HederaAccountId, amount: Tinybars, memo: string) {
@@ -75,7 +80,11 @@ export class FakeEnsResolver implements EnsResolver {
     this.owners.set(name, address);
   }
 
+  /** When set, every read throws it (simulates an RPC outage). */
+  failWith: Error | null = null;
+
   async getOwnerAddress(name: string) {
+    if (this.failWith) throw this.failWith;
     return this.owners.get(name) ?? null;
   }
 
@@ -84,6 +93,7 @@ export class FakeEnsResolver implements EnsResolver {
   }
 
   async getText(name: string, key: string) {
+    if (this.failWith) throw this.failWith;
     return this.records.get(`${name}|${key}`) ?? null;
   }
 }
@@ -112,6 +122,10 @@ export class FakeChunkService implements ChunkService {
   async getSlice(id: string) {
     const slice = this.slices.get(id);
     return slice ? structuredClone(slice) : null;
+  }
+
+  async listSlices(owner: string) {
+    return [...this.slices.values()].filter((s) => s.owner === owner).map((s) => structuredClone(s));
   }
 
   async updateSlice(id: string, update: SliceUpdate) {

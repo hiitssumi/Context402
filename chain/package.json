@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "publish:sepolia": "tsx --env-file-if-exists=.env scripts/publish.ts",
+    "publish:sepolia": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.demo scripts/publish.ts",
     "read-back": "tsx --env-file-if-exists=.env scripts/read-back.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "hedera:demo": "tsx --env-file-if-exists=.env scripts/hedera-demo.ts"
   },
   "dependencies": {
     "@ensdomains/ensjs": "^5.4.0",
+    "@hashgraph/sdk": "^2.81.0",
     "viem": "^2.58.10"
   },
   "devDependencies": {

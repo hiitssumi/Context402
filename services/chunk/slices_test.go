@@ -250,3 +250,28 @@ func TestLongSectionSplitsIntoChunksThatKeepTheirHeading(t *testing.T) {
 		}
 	}
 }
+
+func TestListOwnerSlicesReturnsOnlyThatOwnersSlicesInCreationOrder(t *testing.T) {
+	srv := newServer(t)
+	a1 := createSlice(t, srv, "demo.context402.eth", "Handbook", handbook)
+	createSlice(t, srv, "other.context402.eth", "Secret", "# Board\nnumbers")
+	a2 := createSlice(t, srv, "demo.context402.eth", "Policies", "# Travel\nEconomy only.")
+
+	var out struct {
+		Slices []slice `json:"slices"`
+	}
+	if status := call(t, srv, http.MethodGet, "/internal/owners/demo.context402.eth/slices", nil, &out); status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if len(out.Slices) != 2 || out.Slices[0].ID != a1.ID || out.Slices[1].ID != a2.ID {
+		t.Fatalf("slices = %+v", out.Slices)
+	}
+
+	var none struct {
+		Slices []slice `json:"slices"`
+	}
+	call(t, srv, http.MethodGet, "/internal/owners/nobody.context402.eth/slices", nil, &none)
+	if none.Slices == nil || len(none.Slices) != 0 {
+		t.Fatalf("unknown owner: %+v, want empty list", none.Slices)
+	}
+}

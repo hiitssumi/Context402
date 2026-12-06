@@ -63,6 +63,11 @@ export class HttpChunkService extends InternalClient implements ChunkService {
     return this.call<Slice>("GET", `/internal/slices/${encodeURIComponent(id)}`);
   }
 
+  async listSlices(owner: string) {
+    const out = await this.call<{ slices: Slice[] }>("GET", `/internal/owners/${encodeURIComponent(owner)}/slices`);
+    return out?.slices ?? [];
+  }
+
   updateSlice(id: string, update: SliceUpdate) {
     return this.call<Slice>("PATCH", `/internal/slices/${encodeURIComponent(id)}`, update);
   }

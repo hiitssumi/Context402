@@ -10,5 +10,6 @@ export const SEPOLIA_RPC_URL = process.env.SEPOLIA_RPC_URL || "https://ethereum-
 /** The wallet that holds the root: `SEPOLIA_PRIVATE_KEY`, else the key file kept outside the repo. */
 export function walletKey(): Hex {
   const key = process.env.SEPOLIA_PRIVATE_KEY || readFileSync(process.env.SEPOLIA_KEY_FILE || join(homedir(), ".context402", "sepolia.key"), "utf8");
-  return key.trim() as Hex;
+  const k = key.trim();
+  return (k.startsWith("0x") ? k : `0x${k}`) as Hex; // wallets often export without 0x
 }

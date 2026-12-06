@@ -2,6 +2,9 @@
 // Each has an in-memory fake (./fakes.ts) used by Gateway-seam tests.
 
 export type HederaAccountId = string; // "0.0.1234"
+export const isHederaAccount = (s: string): s is HederaAccountId => /^\d+\.\d+\.\d+$/.test(s);
+/** An account's single public key, as the mirror node reports it (raw hex). */
+export type AccountKey = { type: "ED25519" | "ECDSA_SECP256K1"; key: string };
 export type Tinybars = bigint;
 
 /** x402 facilitator (Blocky402): verifies and settles payments. */
@@ -12,14 +15,14 @@ export interface Facilitator {
 
 /** Writes to Hedera as the Gateway account: HCS messages and HBAR transfers. */
 export interface HederaWriter {
-  submitMessage(message: string): Promise<{ topicId: string; sequence: number }>;
+  submitMessage(message: string): Promise<{ topicId: string; sequence: number; txId: string }>;
   transfer(to: HederaAccountId, amount: Tinybars, memo: string): Promise<{ txId: string }>;
 }
 
 /** Hedera mirror node reads. */
 export interface MirrorNode {
   /** Public key of an account, or null if the account does not exist. */
-  getAccountKey(account: HederaAccountId): Promise<{ type: "ED25519" | "ECDSA_SECP256K1"; key: string } | null>;
+  getAccountKey(account: HederaAccountId): Promise<AccountKey | null>;
 }
 
 /** ENS reads (Sepolia). */
@@ -61,6 +64,8 @@ export interface ChunkService {
   health(): Promise<boolean>;
   createSlice(slice: NewSlice): Promise<{ slice: Slice; chunks: number }>;
   getSlice(id: string): Promise<Slice | null>;
+  /** Every Slice of one Owner, oldest first. Access is decided by the Gateway. */
+  listSlices(owner: string): Promise<Slice[]>;
   updateSlice(id: string, update: SliceUpdate): Promise<Slice | null>;
   search(sliceIds: string[], query: string, k: number): Promise<ChunkHit[]>;
   /** Stores the Owner's sealed Notion token (ADR-0008); the Chunk service never sees plaintext. */

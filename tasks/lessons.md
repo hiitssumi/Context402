@@ -9,3 +9,6 @@
 - pdfjs (unpdf) detaches the ArrayBuffer it is given and rejects Buffer: pass `new Uint8Array(buf)` (a copy), never a view on a pooled Node Buffer.
 - No Go or Postgres on this machine (and installs are limited to skills): push early and let CI's gofmt/vet/race tests check Go changes.
 - ensjs v2 on Sepolia: the `ensRegistry` contract is the .eth registry (holds 2LDs like `context402`), not a root above `eth`; read a name's subregistry from its parent registry with `getNameRegistryAddress`.
+- Before starting a ticket, `git fetch` and check the issue/PR state: teammates work in parallel (#3 was merged by hiitssumi while a duplicate was being built).
+- No Sepolia key for the real root? Publish under a test root (`ENS_ROOT=<test>.eth`) from a scratch copy with an empty deployments file; never point another wallet at the shared `deployments/sepolia.json`.
+- HashScan has no per-HCS-message page: link `/testnet/transaction/<account>-<sec>-<nanos9>` (mirror-format tx id).

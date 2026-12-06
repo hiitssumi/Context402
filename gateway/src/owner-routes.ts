@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { isAddressEqual } from "viem";
-import { normalize } from "viem/ens";
 import type { Deps, DriveFile, NewSlice, SliceSource, SliceUpdate, Visibility } from "./adapters/types.js";
+import { parseEnsName } from "./ens-name.js";
 import { ImportError } from "./import-error.js";
 import { extractPdfText, extractPdfTextFromBytes } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
@@ -21,10 +21,8 @@ export function ownerRoutes(deps: Deps, now: () => number) {
 
   /** The normalized `:ens` param if the signer holds it; otherwise sends 400/403 and returns null. */
   async function ownedEns(req: Request, res: Response): Promise<string | null> {
-    let ens: string;
-    try {
-      ens = normalize(req.params.ens as string);
-    } catch {
+    const ens = parseEnsName(req.params.ens as string);
+    if (!ens) {
       res.status(400).json({ error: "invalid ENS name" });
       return null;
     }
