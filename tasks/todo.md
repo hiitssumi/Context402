@@ -144,10 +144,17 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 
 ## #5 Signed request, Access Check from ENS, catalog (branch `ticket/5-access-check`)
 
-- [ ] ADR-0010 Hedera request signing (ED25519/ECDSA via mirror-node key; canonical string = ADR-0004 format)
-- [ ] Gateway seam tests first (fakes): sig ok/bad/stale/unknown account; role only from Roster; Outside Agent sees Published only; role tags; 403 + HCS rejection link, no payment; catalog
-- [ ] Roster from ENS (60s cache): members → member names → role → tags
-- [ ] Chunk svc `GET /internal/owners/{ens}/slices` (+ Go seam test)
-- [ ] `GET /v1/owners/:ens/catalog` (sig optional); Access Check on `POST /v1/chunks` (403 path; allowed path → #6)
-- [ ] Real adapters: EnsResolver (viem, UniversalResolver v2), MirrorNode (REST), HederaWriter.submitMessage (@hashgraph/sdk) for rejections
-- [ ] verify-backend live vs Sepolia + Hedera testnet; code-review, simplify, PR, merge
+- [x] ADR-0010 Hedera request signing (ED25519/ECDSA via mirror-node key; canonical string = ADR-0004 format)
+- [x] Gateway seam tests first (fakes): sig ok/bad/stale/unknown account; role only from Roster; Outside Agent sees Published only; role tags; 403 + HCS rejection link, no payment; catalog
+- [x] Roster from ENS (60s cache): members → member names → role → tags
+- [x] Chunk svc `GET /internal/owners/{ens}/slices` (+ Go seam test)
+- [x] `GET /v1/owners/:ens/catalog` (sig optional); Access Check on `POST /v1/chunks` (403 path; allowed path → #6)
+- [x] Real adapters: EnsResolver (viem, UniversalResolver v2), MirrorNode (REST), HederaWriter.submitMessage (@hashgraph/sdk) for rejections
+- [x] verify-backend live vs Sepolia + Hedera testnet; code-review, simplify, PR, merge
+- [x] Hedera demo accounts script (`chain npm run hedera:demo` → `.env.demo`, read by publish)
+
+### Review (#5)
+- All 6 ACs met. Live: test root `demo.c402test.eth` (separate wallet; real `context402.eth` still has `0.0.0` accounts until its wallet re-runs publish with `.env.demo`), Hedera employee 0.0.11761655 (ED25519), intern 0.0.11761656 (ECDSA), payout 0.0.11761657, topic 0.0.11761658. Unsigned/outsider → Published only; employee → handbook+ops+published; intern → handbook+published; bad sig 401; intern on board → 403 + HCS msg (mirror: CONSENSUSSUBMITMESSAGE SUCCESS) + HashScan tx link; bad sliceIds 400; allowed → 501 (#6).
+- Tests: 105 Gateway, Go chunk/inference/migrations green.
+- Review fixes: replayed signed request → 401 (HCS spend), sliceIds ≤50 UUIDs (public topic), catalog returns listing fields only (no sourceUrl), Roster cache ≤1000 Owners, ≤100 Members read, mirror cache ≤10k, HashScan link = `/transaction/<mirror tx id>` (no per-message page), ADR renumbered 0010.
+- Skipped: rate limiting (deploy #7), rejections DB row (with #6 receipts), shared replay guard for Owner routes (idempotent writes, ADR-0004), adapters throwing UpstreamError themselves, shared key parser across chain/gateway packages.

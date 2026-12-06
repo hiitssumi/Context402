@@ -80,6 +80,11 @@ describe("GET /v1/owners/:ens/catalog", () => {
     expect(titles(res)).toEqual(["Expense policy", "Public pricing"]);
   });
 
+  it("lists Slices by title, tags and visibility only, never where their source lives", async () => {
+    const res = await signed("GET", catalogPath, employee);
+    expect(Object.keys(res.body.slices[0]).sort()).toEqual(["demo", "id", "sourceUpdatedAt", "tags", "title", "visibility"]);
+  });
+
   it("works for an ECDSA-keyed Member too", async () => {
     const res = await signed("GET", catalogPath, intern);
     expect(res.body.role).toBe("intern");
@@ -232,7 +237,21 @@ describe("POST /v1/chunks Access Check", () => {
     expect((await signed("POST", path, employee, { owner: OWNER, query: "" })).status).toBe(400);
     expect((await signed("POST", path, employee, { owner: OWNER, query: "x", k: 0 })).status).toBe(400);
     expect((await signed("POST", path, employee, { owner: OWNER, query: "x", sliceIds: [1] })).status).toBe(400);
+    // Slice ids end up in the public HCS record: only UUIDs, at most 50.
+    expect((await signed("POST", path, employee, { owner: OWNER, query: "x", sliceIds: ["spam on the public topic"] })).status).toBe(400);
+    const many = Array.from({ length: 51 }, () => board.id);
+    expect((await signed("POST", path, employee, { owner: OWNER, query: "x", sliceIds: many })).status).toBe(400);
     expect(deps.hedera.messages).toHaveLength(0);
+  });
+
+  it("rejects a replayed signed request with 401, so a captured request can't buy more HCS writes", async () => {
+    const body = { owner: OWNER, query: "x", sliceIds: [board.id] };
+    expect((await signed("POST", path, intern, body)).status).toBe(403);
+    const replay = await signed("POST", path, intern, body);
+    expect(replay.status).toBe(401);
+    expect(deps.hedera.messages).toHaveLength(1);
+    clock += 1000; // a fresh signature for the same request is fine
+    expect((await signed("POST", path, intern, body, T0 + 1)).status).toBe(403);
   });
 
   it("doesn't let handbook access leak through for the employee (tags decide)", async () => {

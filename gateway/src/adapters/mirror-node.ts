@@ -1,7 +1,8 @@
 // Real MirrorNode: Hedera mirror node REST API, with a short key cache.
-import type { HederaAccountId, MirrorNode } from "./types.js";
+import type { AccountKey, HederaAccountId, MirrorNode } from "./types.js";
 
-type AccountKey = { type: "ED25519" | "ECDSA_SECP256K1"; key: string };
+/** Keys cached at most; the oldest is dropped. */
+const MAX_ACCOUNTS = 10_000;
 
 export class HttpMirrorNode implements MirrorNode {
   private cache = new Map<HederaAccountId, { at: number; key: AccountKey | null }>();
@@ -22,7 +23,9 @@ export class HttpMirrorNode implements MirrorNode {
     const { _type, key } = body.key ?? {};
     // Key lists / threshold keys can't sign one request; treat as unverifiable.
     const out: AccountKey | null = (_type === "ED25519" || _type === "ECDSA_SECP256K1") && key ? { type: _type, key } : null;
+    this.cache.delete(account); // re-insert at the end: oldest first
     this.cache.set(account, { at: this.now(), key: out });
+    if (this.cache.size > MAX_ACCOUNTS) this.cache.delete(this.cache.keys().next().value!);
     return out;
   }
 }

@@ -1,5 +1,8 @@
-import type { EnsResolver, HederaAccountId, Slice } from "./adapters/types.js";
+import { isHederaAccount, type EnsResolver, type HederaAccountId, type Slice } from "./adapters/types.js";
 import { UpstreamError } from "./errors.js";
+
+/** Members read per Owner: bounds the ENS reads any name can cause. */
+const MAX_MEMBERS = 100;
 
 /** A Role as the Owner defines it in `context402-roles`. */
 export interface Role {
@@ -14,8 +17,11 @@ export interface Roster {
   members: Map<HederaAccountId, string>;
 }
 
-/** Roster reader with a per-Owner cache (60s by default). */
-export function rosterCache(ens: EnsResolver, now: () => number, ttlMs = 60_000) {
+/**
+ * Roster reader with a per-Owner cache (60s by default). Anyone can name any Owner, so the cache
+ * holds at most `maxOwners` Rosters and drops the oldest.
+ */
+export function rosterCache(ens: EnsResolver, now: () => number, ttlMs = 60_000, maxOwners = 1000) {
   const cache = new Map<string, { at: number; roster: Promise<Roster> }>();
   return (owner: string): Promise<Roster> => {
     const hit = cache.get(owner);
@@ -24,7 +30,9 @@ export function rosterCache(ens: EnsResolver, now: () => number, ttlMs = 60_000)
       cache.delete(owner);
       throw new UpstreamError("ENS", err);
     });
+    cache.delete(owner); // re-insert at the end: oldest first
     cache.set(owner, { at: now(), roster });
+    if (cache.size > maxOwners) cache.delete(cache.keys().next().value!);
     return roster;
   };
 }
@@ -35,7 +43,7 @@ async function readRoster(ens: EnsResolver, owner: string): Promise<Roster> {
     ens.getText(owner, "context402-members"),
   ]);
   const roles = parseRoles(rolesJson);
-  const labels = (memberList ?? "").split(",").map((l) => l.trim()).filter((l) => /^[a-z0-9-]+$/.test(l));
+  const labels = (memberList ?? "").split(",").map((l) => l.trim()).filter((l) => /^[a-z0-9-]+$/.test(l)).slice(0, MAX_MEMBERS);
   const entries = await Promise.all(
     labels.map(async (label) => {
       const name = `${label}.${owner}`;
@@ -44,7 +52,7 @@ async function readRoster(ens: EnsResolver, owner: string): Promise<Roster> {
   );
   const members = new Map<HederaAccountId, string>();
   for (const [account, role] of entries) {
-    if (account && /^\d+\.\d+\.\d+$/.test(account) && role && roles.has(role)) members.set(account, role);
+    if (account && isHederaAccount(account) && role && roles.has(role)) members.set(account, role);
   }
   return { roles, members };
 }

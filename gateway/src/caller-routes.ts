@@ -6,6 +6,7 @@ import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
 
 const HASHSCAN = "https://hashscan.io/testnet";
 const MAX_K = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Caller (agent) routes: signed with the caller's Hedera key (ADR-0010). */
 export function callerRoutes(deps: Deps, now: () => number) {
@@ -25,7 +26,8 @@ export function callerRoutes(deps: Deps, now: () => number) {
     if (!owner) return void res.status(400).json({ error: "invalid ENS name" });
     const account: string | null = res.locals.account;
     const { role, readable } = await access(owner, account);
-    res.json({ owner, account, role: role?.name ?? null, slices: readable });
+    const slices = readable.map(({ id, title, tags, visibility, sourceUpdatedAt, demo }) => ({ id, title, tags, visibility, sourceUpdatedAt, demo }));
+    res.json({ owner, account, role: role?.name ?? null, slices });
   });
 
   // Direct Chunk API. Access Check first; a rejected caller pays nothing (payment lands in #6).
@@ -39,7 +41,7 @@ export function callerRoutes(deps: Deps, now: () => number) {
     const requested = body.sliceIds ?? [...readableIds];
     const denied = requested.length === 0 || requested.some((id) => !readableIds.has(id));
     if (denied) {
-      const reason = requested.length === 0 ? "no readable Slices" : `role ${role?.name ?? "outside agent"} may not read requested Slices`;
+      const reason = requested.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
       return reject(res, { owner: body.owner, account, role, sliceIds: body.sliceIds ?? [], reason });
     }
     res.status(501).json({ error: "payment not wired yet (#6)", sliceIds: requested });
@@ -75,8 +77,9 @@ function parseChunksRequest(req: Request): ChunksRequest | string {
   if (typeof b.query !== "string" || !b.query.trim()) return "query required";
   const k = b.k ?? 5;
   if (!Number.isInteger(k) || k < 1 || k > MAX_K) return `k must be 1..${MAX_K}`;
-  if (b.sliceIds !== undefined && !(Array.isArray(b.sliceIds) && b.sliceIds.every((id: unknown) => typeof id === "string"))) {
-    return "sliceIds must be an array of strings";
+  // Slice ids go into the public HCS rejection record, so only well-formed ids, and a bounded number.
+  if (b.sliceIds !== undefined && !(Array.isArray(b.sliceIds) && b.sliceIds.length <= MAX_K && b.sliceIds.every((id: unknown) => typeof id === "string" && UUID.test(id)))) {
+    return `sliceIds must be at most ${MAX_K} Slice ids`;
   }
   return { owner, query: b.query, k, sliceIds: b.sliceIds };
 }

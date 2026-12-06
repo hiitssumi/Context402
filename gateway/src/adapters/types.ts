@@ -2,6 +2,9 @@
 // Each has an in-memory fake (./fakes.ts) used by Gateway-seam tests.
 
 export type HederaAccountId = string; // "0.0.1234"
+export const isHederaAccount = (s: string): s is HederaAccountId => /^\d+\.\d+\.\d+$/.test(s);
+/** An account's single public key, as the mirror node reports it (raw hex). */
+export type AccountKey = { type: "ED25519" | "ECDSA_SECP256K1"; key: string };
 export type Tinybars = bigint;
 
 /** x402 facilitator (Blocky402): verifies and settles payments. */
@@ -19,7 +22,7 @@ export interface HederaWriter {
 /** Hedera mirror node reads. */
 export interface MirrorNode {
   /** Public key of an account, or null if the account does not exist. */
-  getAccountKey(account: HederaAccountId): Promise<{ type: "ED25519" | "ECDSA_SECP256K1"; key: string } | null>;
+  getAccountKey(account: HederaAccountId): Promise<AccountKey | null>;
 }
 
 /** ENS reads (Sepolia). */
