@@ -8,7 +8,7 @@ class InternalClient {
   ) {}
 
   async health(): Promise<boolean> {
-    const res = await fetch(`${this.baseUrl}/health`).catch(() => null);
+    const res = await fetch(`${this.baseUrl}/health`, { signal: AbortSignal.timeout(3_000) }).catch(() => null);
     return res?.ok ?? false;
   }
 
@@ -17,6 +17,7 @@ class InternalClient {
       method: "POST",
       headers: { "content-type": "application/json", "x-internal-secret": this.secret },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`${path} → ${res.status}: ${await res.text()}`);
     return (await res.json()) as T;

@@ -25,32 +25,32 @@ func TestHealthOK(t *testing.T) {
 	}
 }
 
-func TestStepRequiresSharedSecret(t *testing.T) {
+func TestStepSharedSecretGuard(t *testing.T) {
 	srv := httptest.NewServer(inference.NewHandler(secret))
 	defer srv.Close()
 
-	res, err := http.Post(srv.URL+"/internal/step", "application/json", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name, header string
+		want         int
+	}{
+		{"missing", "", http.StatusUnauthorized},
+		{"wrong", "nope", http.StatusUnauthorized},
+		{"right reaches stub", secret, http.StatusNotImplemented},
 	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", res.StatusCode)
-	}
-}
-
-func TestStepWithSharedSecretPassesGuard(t *testing.T) {
-	srv := httptest.NewServer(inference.NewHandler(secret))
-	defer srv.Close()
-
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/internal/step", strings.NewReader(`{}`))
-	req.Header.Set("x-internal-secret", secret)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized {
-		t.Fatal("request with the right secret was rejected")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/internal/step", strings.NewReader(`{}`))
+			if tc.header != "" {
+				req.Header.Set("x-internal-secret", tc.header)
+			}
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != tc.want {
+				t.Fatalf("status = %d, want %d", res.StatusCode, tc.want)
+			}
+		})
 	}
 }

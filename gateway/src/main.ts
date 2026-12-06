@@ -1,6 +1,6 @@
 import { createApp } from "./app.js";
-import { fakeDeps } from "./adapters/fakes.js";
 import { HttpChunkService, HttpInferenceService } from "./adapters/internal-http.js";
+import type { Deps } from "./adapters/types.js";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -8,10 +8,19 @@ function env(name: string): string {
   return v;
 }
 
+/** Adapter whose real implementation hasn't landed yet: any call fails loudly, never fakes success. */
+function notWired<T extends object>(name: string): T {
+  return new Proxy({} as T, {
+    get: (_t, method) => () => Promise.reject(new Error(`${name}.${String(method)}: real adapter not wired yet`)),
+  });
+}
+
 const secret = env("INTERNAL_SECRET");
-// Hedera, ENS, and facilitator adapters are fakes until their tickets land (#5, #6).
-const deps = {
-  ...fakeDeps(),
+const deps: Deps = {
+  facilitator: notWired("facilitator"), // #6
+  hedera: notWired("hedera"), // #5, #6
+  mirrorNode: notWired("mirrorNode"), // #5
+  ens: notWired("ens"), // #5
   chunkService: new HttpChunkService(env("CHUNK_SVC_URL"), secret),
   inferenceService: new HttpInferenceService(env("INFERENCE_SVC_URL"), secret),
 };

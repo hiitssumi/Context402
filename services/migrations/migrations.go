@@ -6,8 +6,9 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"sort"
+	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -19,11 +20,10 @@ var files embed.FS
 // advisory lock, so it is safe to call repeatedly, concurrently, and through a
 // transaction-mode pooler (Neon's -pooler host).
 func Apply(ctx context.Context, pool *pgxpool.Pool) error {
-	names, err := fs.Glob(files, "*.sql")
+	names, err := fs.Glob(files, "*.sql") // sorted by name
 	if err != nil {
 		return fmt.Errorf("list migrations: %w", err)
 	}
-	sort.Strings(names)
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -39,12 +39,14 @@ func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
+	rows, _ := tx.Query(ctx, "SELECT version FROM schema_migrations")
+	applied, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("read schema_migrations: %w", err)
+	}
+
 	for _, name := range names {
-		var done bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&done); err != nil {
-			return fmt.Errorf("check %s: %w", name, err)
-		}
-		if done {
+		if slices.Contains(applied, name) {
 			continue
 		}
 		sql, err := files.ReadFile(name)
