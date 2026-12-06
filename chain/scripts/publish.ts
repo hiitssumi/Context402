@@ -2,7 +2,7 @@
 // Re-runnable: each step checks the chain (or deployments/sepolia.json) and skips what is done.
 import { getAvailable, getRegisterPrice } from "@ensdomains/ensjs/public";
 import { getExpiry, getNameRegistryAddress, getOwner } from "@ensdomains/ensjs/public/v2";
-import { randomSecret } from "@ensdomains/ensjs/utils";
+import { getNameType, randomSecret } from "@ensdomains/ensjs/utils";
 import { registryRoles as R } from "@ensdomains/ensjs/utils/v2";
 import { commitName, registerName } from "@ensdomains/ensjs/wallet";
 import { createSubname, setRecords } from "@ensdomains/ensjs/wallet/v2";
@@ -13,9 +13,9 @@ import { ENS_ROOT, SEPOLIA_RPC_URL, walletKey } from "../src/config.js";
 import { confirmed, contract, deployResolver, deployUserRegistry, EnsTextReader, publicClientFor, walletClientFor } from "../src/ens.js";
 import { owners, rootSpec } from "../src/owners.js";
 import { formatReadBack, readBack } from "../src/read-back.js";
-import { memberName, ownerName, planRecords } from "../src/records.js";
+import { memberName, ownerName, planRecords, type NameRecords } from "../src/records.js";
 
-const YEAR = 365 * 24 * 60 * 60;
+const DURATION = 365 * 24 * 60 * 60; // one year
 const TEST_USDC_MINT = parseAbi(["function mint(address to, uint256 amount)"]);
 /** Roles the wallet keeps on each subname it creates. */
 const NAME_ROLES =
@@ -31,8 +31,8 @@ const DEPLOYMENTS = new URL("../deployments/sepolia.json", import.meta.url);
 const deployments: Deployments = { registries: {}, ...JSON.parse(readFileSync(DEPLOYMENTS, "utf8")) };
 const save = () => writeFileSync(DEPLOYMENTS, `${JSON.stringify(deployments, null, 2)}\n`);
 
-const rootLabel = ENS_ROOT.match(/^([a-z0-9-]+)\.eth$/)?.[1];
-if (!rootLabel) throw new Error(`ENS_ROOT must be a second-level .eth name, got ${ENS_ROOT}`);
+if (getNameType(ENS_ROOT) !== "eth-2ld") throw new Error(`ENS_ROOT must be a second-level .eth name, got ${ENS_ROOT}`);
+const rootLabel = ENS_ROOT.split(".")[0];
 
 const plan = planRecords(ENS_ROOT, rootSpec, owners); // validates the Owner data before any transaction
 const pub = publicClientFor(SEPOLIA_RPC_URL);
@@ -56,11 +56,10 @@ const rootIsMine = rootHolder === "mine";
 const eth = await pub.getBalance({ address: me });
 step(`wallet ${me}: ${formatEther(eth)} Sepolia ETH`);
 if (eth === 0n) throw new Error("wallet has no Sepolia ETH; fund it from a faucet first");
-const duration = YEAR;
 let price = 0n;
 if (!rootIsMine) {
   if (!(await getAvailable(pub, { name: ENS_ROOT }))) throw new Error(`${ENS_ROOT} is not available`);
-  const { base, premium } = await getRegisterPrice(pub, { label: rootLabel, duration: BigInt(duration), paymentToken: usdc });
+  const { base, premium } = await getRegisterPrice(pub, { label: rootLabel, duration: BigInt(DURATION), paymentToken: usdc });
   price = base + premium;
   const balance = await pub.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [me] });
   step(`registering ${ENS_ROOT} costs ${formatUnits(price, 6)} USDC; wallet has ${formatUnits(balance, 6)}`);
@@ -85,33 +84,36 @@ const resolver = deployments.resolver;
  */
 async function registryFor(name: string, parentRegistry: Address, label: string, exists: boolean): Promise<Address> {
   const onChain = exists ? await getNameRegistryAddress(pub, { registryAddress: parentRegistry, label }) : zeroAddress;
-  if (!isAddressEqual(onChain, zeroAddress)) {
-    deployments.registries[name] = onChain;
-  } else if (!deployments.registries[name]) {
-    deployments.registries[name] = await deployUserRegistry(pub, wallet);
-    step(`deployed UserRegistry for ${name}: ${deployments.registries[name]}`);
+  let registry = isAddressEqual(onChain, zeroAddress) ? deployments.registries[name] : onChain;
+  if (!registry) {
+    registry = await deployUserRegistry(pub, wallet);
+    step(`deployed UserRegistry for ${name}: ${registry}`);
   }
-  save();
-  return deployments.registries[name];
+  if (registry !== deployments.registries[name]) {
+    deployments.registries[name] = registry;
+    save();
+  }
+  return registry;
 }
 // ensjs's `ensRegistry` is the .eth registry, which holds second-level names like the root.
 const rootRegistry = await registryFor(ENS_ROOT, contract("ensRegistry"), rootLabel, rootIsMine);
 
 // 2. Register the root: commit, wait out the commitment age, approve USDC, register.
 if (!rootIsMine) {
-  const params = { label: rootLabel, owner: me, duration, secret: randomSecret(), resolverAddress: resolver, subregistryAddress: rootRegistry };
+  const params = { label: rootLabel, owner: me, duration: DURATION, secret: randomSecret(), resolverAddress: resolver, subregistryAddress: rootRegistry };
   await confirmed(pub, await commitName(wallet, params));
-  step("committed; waiting 65s for the commitment to mature");
-  await sleep(65_000);
   const allowance = await pub.readContract({ address: usdc, abi: erc20Abi, functionName: "allowance", args: [me, registrar] });
   if (allowance < price) {
     await confirmed(pub, await wallet.writeContract({ address: usdc, abi: erc20Abi, functionName: "approve", args: [registrar, price] }));
   }
+  step("committed and approved USDC; waiting 65s for the commitment to mature");
+  await sleep(65_000);
   await confirmed(pub, await registerName(wallet, params));
   step(`registered ${ENS_ROOT}`);
 }
 
-// 3. Owner names under the root, Member names under each Owner. Subnames expire with their parent.
+// 3. Names and text records. Subnames expire with their parent; records go one transaction per name,
+//    only for records that differ.
 async function createName(parent: string, parentRegistry: Address, label: string, subregistry: Address) {
   await confirmed(
     pub,
@@ -127,38 +129,39 @@ async function createName(parent: string, parentRegistry: Address, label: string
   );
   step(`created ${label}.${parent}`);
 }
-/** Names someone else now holds: theirs to publish, so we leave their records alone. */
-const notOurs = new Set<string>();
+const reader = new EnsTextReader(pub);
+async function writeRecords({ name, texts }: NameRecords) {
+  const current = await reader.getTexts(name, Object.keys(texts));
+  const changed = Object.entries(texts).filter(([k, v]) => current[k] !== v).map(([key, value]) => ({ key, value }));
+  if (!changed.length) return;
+  await confirmed(pub, await setRecords(wallet, { name, resolverAddress: resolver, texts: changed }));
+  step(`set ${changed.length} record(s) on ${name}`);
+}
+await writeRecords(plan[0]);
+
+// Each Owner name under the root, then its Member names.
 for (const owner of owners) {
   const owned = ownerName(ENS_ROOT, owner.label);
   const holder = await holderOf(owned);
   if (holder === "other") {
-    step(`skipping ${owned}: held by another wallet (the Owner's)`);
-    notOurs.add(owned);
+    // Transferred to the Owner's wallet: its names and records are the Owner's now.
+    step(`skipping ${owned}: held by another wallet`);
     continue;
   }
   const ownerRegistry = await registryFor(owned, rootRegistry, owner.label, holder === "mine");
   if (holder === "free") await createName(ENS_ROOT, rootRegistry, owner.label, ownerRegistry);
+  const members = new Set<string>();
   for (const m of owner.members) {
     const name = memberName(owned, m.label);
     const memberHolder = await holderOf(name);
-    if (memberHolder === "other") notOurs.add(name);
     if (memberHolder === "free") await createName(owned, ownerRegistry, m.label, zeroAddress);
+    if (memberHolder !== "other") members.add(name);
   }
+  const [ownerRecords, ...memberRecords] = planRecords(ENS_ROOT, rootSpec, [owner]).slice(1);
+  for (const r of [ownerRecords, ...memberRecords.filter((r) => members.has(r.name))]) await writeRecords(r);
 }
 
-// 4. Text records: one transaction per name, only for records that differ.
-const reader = new EnsTextReader(pub);
-for (const { name, texts } of plan) {
-  if (notOurs.has(name) || [...notOurs].some((n) => name.endsWith(`.${n}`))) continue;
-  const current = await reader.getTexts(name, Object.keys(texts));
-  const changed = Object.entries(texts).filter(([k, v]) => current[k] !== v).map(([key, value]) => ({ key, value }));
-  if (!changed.length) continue;
-  await confirmed(pub, await setRecords(wallet, { name, resolverAddress: resolver, texts: changed }));
-  step(`set ${changed.length} record(s) on ${name}`);
-}
-
-// 5. Read everything back from the chain.
+// 4. Read everything back from the chain.
 const result = await readBack(reader, ENS_ROOT, owners.map((o) => o.label));
 console.log(`\n${formatReadBack(result)}`);
 process.exitCode = result.problems.length ? 1 : 0;

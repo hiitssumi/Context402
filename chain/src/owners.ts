@@ -12,7 +12,7 @@ export const rootSpec: RootSpec = {
 /** A placeholder until the demo's Hedera testnet accounts exist; set them via env and re-run publish. */
 const account = (env: string) => process.env[env] || PLACEHOLDER_ACCOUNT;
 
-export const demoOwner: OwnerSpec = {
+const demoOwner: OwnerSpec = {
   label: "demo",
   demo: true,
   agentContext: "Demo Owner (made up): a sample handbook and ops notes to try Context402 with.",

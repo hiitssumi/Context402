@@ -1,9 +1,10 @@
 // What Context402 publishes in ENS (plan: "ENS records"; ADR-0001, ADR-0009).
 
+const ROOT_KEYS = ["agent-context", "agent-endpoint[web]", "agent-endpoint[mcp]"] as const;
 /** Text record keys, per kind of name. */
 export const KEYS = {
-  root: ["agent-context", "agent-endpoint[web]", "agent-endpoint[mcp]"],
-  owner: ["agent-context", "agent-endpoint[web]", "agent-endpoint[mcp]", "context402-roles", "context402-members", "context402-payout"],
+  root: ROOT_KEYS,
+  owner: [...ROOT_KEYS, "context402-roles", "context402-members", "context402-payout"],
   member: ["hedera-account", "context402-role"],
 } as const;
 

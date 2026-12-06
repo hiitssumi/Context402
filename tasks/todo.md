@@ -131,5 +131,13 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 - [x] `chain/` package: config (`ENS_ROOT` is the only name in config), demo Owner data labelled as demo
 - [x] Tests first: record planner (root / Owner / Member text records, Roles JSON + Roster checks) and read-back (members found from `context402-members`, problems reported) with a fake reader
 - [x] Publish script (ensjs v2): deploy resolver + subregistries, mint test USDC → commit → wait 65s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
-- [ ] Run on Sepolia — **blocked until the wallet `0x19d5…eDf` holds Sepolia ETH (test USDC for the ~8 USDC fee is minted by the script)**
+- [x] Run on Sepolia (2026-12-06): root registered, 3 subnames, 16 records; re-runs are no-ops
 - [ ] Read-back from Sepolia, proof in PR, code-review, simplify, merge, close #3
+
+### Review (#3)
+- All ACs met, live on Sepolia: `context402.eth` (agent-context, agent-endpoint[web]/[mcp]), `demo.context402.eth` (context402-roles JSON, context402-members, context402-payout), `employee`/`intern` Member names (hedera-account, context402-role); demo names carry `description: Demo data: …`. `npm run read-back` prints them all from Sepolia; `ENS_ROOT` is the only name in config, Members are found from the chain.
+- Contracts: shared PermissionedResolver `0x0e3223253Aa0A55755324bD7A41565eC2B0b38b0`, UserRegistry for the root `0xC6c23760873762073dABa3Dd5E3d8846f7DBe8A7` and for demo `0x75c6F44260D61F513203e64BD3D8fA5c037fD5C3` (ADR-0009). Fee paid in minted ENS test USDC; gas ~0.00001 ETH.
+- Review fixes: placeholder accounts (`0.0.0`) listed by read-back, registries read from the chain for existing names, a transferred Owner is skipped on re-run, consistent env fallbacks, `PUBLIC_BASE_URL`, no Avoid-words on chain, `.eth` registry lookup fixed (lesson added).
+- Simplify: shared name helpers and key lists, ensjs `isNullUniversalResolverError`/`getNameType` instead of regexes, records written per Owner (no suffix matching), approve before the commitment wait, deployments file written only on change.
+- Skipped: leaving placeholder accounts unset (AC wants Member names to carry hedera-account), parallel reads/writes (seconds at 4 names), ENS normalisation of labels (the stricter LABEL rule stays).
+- Open: real Hedera testnet accounts for the demo payout/Members (set `DEMO_*_ACCOUNT`, re-run publish); real endpoint URLs once the Gateway is deployed; `demo` is held by the builders' wallet, not an Owner wallet.

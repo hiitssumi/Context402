@@ -3,6 +3,7 @@ import { addEnsContracts } from "@ensdomains/ensjs";
 import { permissionedResolverInitializeSnippet } from "@ensdomains/ensjs-abi/v2/permissionedResolver";
 import { proxyDeployedEventSnippet } from "@ensdomains/ensjs-abi/v2/verifiableFactory";
 import { getRecords } from "@ensdomains/ensjs/public";
+import { isNullUniversalResolverError } from "@ensdomains/ensjs/utils";
 import { RESOLVER_ALL_ROLES } from "@ensdomains/ensjs/utils/v2";
 import { deploySubregistry, deployVerifiableProxy } from "@ensdomains/ensjs/wallet/v2";
 import {
@@ -20,9 +21,8 @@ import { sepolia } from "viem/chains";
 import { getChainContractAddress } from "viem/utils";
 import type { TextReader } from "./read-back.js";
 
-export const chain = addEnsContracts(sepolia);
-export type EnsContract = keyof typeof chain.contracts;
-export const contract = (name: EnsContract): Address => getChainContractAddress({ chain, contract: name });
+const chain = addEnsContracts(sepolia);
+export const contract = (name: keyof typeof chain.contracts): Address => getChainContractAddress({ chain, contract: name });
 
 export function publicClientFor(rpcUrl: string) {
   return createPublicClient({ chain, transport: http(rpcUrl) });
@@ -32,7 +32,7 @@ export type PublicEnsClient = ReturnType<typeof publicClientFor>;
 export function walletClientFor(rpcUrl: string, key: Hex) {
   return createWalletClient({ chain, transport: http(rpcUrl), account: privateKeyToAccount(key) });
 }
-export type WalletEnsClient = ReturnType<typeof walletClientFor>;
+type WalletEnsClient = ReturnType<typeof walletClientFor>;
 
 /** Reads text records through the Universal Resolver; a name with no resolver reads as all unset. */
 export class EnsTextReader implements TextReader {
@@ -40,8 +40,8 @@ export class EnsTextReader implements TextReader {
 
   async getTexts(name: string, keys: readonly string[]) {
     const out: Record<string, string | null> = Object.fromEntries(keys.map((k) => [k, null]));
-    const records = await getRecords(this.client, { name, texts: [...keys] }).catch((e: Error) => {
-      if (/ResolverNotFound|ResolverNotContract|ResolverWildcardNotSupported/.test(`${e.name} ${e.message}`)) return null;
+    const records = await getRecords(this.client, { name, texts: [...keys] }).catch((e) => {
+      if (isNullUniversalResolverError(e)) return null;
       throw e;
     });
     for (const { key, value } of records?.texts ?? []) out[key] = value || null;

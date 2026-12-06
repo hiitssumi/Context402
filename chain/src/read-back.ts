@@ -38,7 +38,7 @@ export async function readBack(reader: TextReader, root: string, ownerLabels: st
       }
     }
     checkAccount(out, owned, "context402-payout", owner["context402-payout"]);
-    const members = (owner["context402-members"] ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+    const members = (owner["context402-members"] ?? "").split(",").filter(Boolean);
     for (const m of members) {
       const name = memberName(owned, m);
       const member = await read(name, KEYS.member);
