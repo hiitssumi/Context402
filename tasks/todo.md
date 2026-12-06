@@ -48,4 +48,9 @@ Seams: Go internal API (real Postgres), Gateway public API (fakes).
 - [x] Migration 0002: `vector(1536)` + HNSW cosine index
 - [x] ADR-0006
 - [x] Live: real Go embeddings → local Postgres and Neon branch `verify-q33-embeddings`
-- [ ] code-review, simplify, PR, merge
+- [x] code-review + simplify (one combined review pass), PR, merge
+
+### Review (Q33 embeddings)
+- Live: real `text-embedding-3-small` via Go key; queries with no word overlap hit the right section (plane tickets→Travel 0.55, food→Meals 0.42, login→Security 0.45). Neon branch `verify-q33-embeddings`: migrations 0001+0002, vector(1536), HNSW.
+- Fixes from review: index-validated mapping, cancellation ≠ 502, 6 table-driven provider-failure cases, Gateway passes 502, `.env.example`s.
+- Open: inference route (Go chat models are coding-agent-only); OpenCode ToS "own internal use" for product backend.

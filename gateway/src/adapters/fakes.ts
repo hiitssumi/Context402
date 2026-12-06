@@ -90,7 +90,11 @@ export class FakeChunkService implements ChunkService {
     return this.healthy;
   }
 
+  /** When set, createSlice throws it (simulates a Go-service error). */
+  failWith: Error | null = null;
+
   async createSlice({ text, ...meta }: NewSlice) {
+    if (this.failWith) throw this.failWith;
     const slice: Slice = { ...meta, id: randomUUID() };
     this.slices.set(slice.id, slice);
     const parts = text.split(/\n(?=#)/).map((p) => p.trim()).filter(Boolean);

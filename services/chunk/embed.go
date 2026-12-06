@@ -10,7 +10,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -35,8 +34,11 @@ type EmbedderConfig struct {
 	Model    string // default text-embedding-3-small
 }
 
-// OpenCodeGoBaseURL is OpenCode Go's OpenAI-compatible API base.
-const OpenCodeGoBaseURL = "https://opencode.ai/inference/go/openai/v1"
+// OpenCode Go defaults (ADR-0006).
+const (
+	OpenCodeGoBaseURL     = "https://opencode.ai/inference/go/openai/v1"
+	DefaultEmbeddingModel = "text-embedding-3-small"
+)
 
 // NewEmbedder returns the embedder for cfg.Provider.
 func NewEmbedder(cfg EmbedderConfig) (Embedder, error) {
@@ -51,16 +53,16 @@ func NewEmbedder(cfg EmbedderConfig) (Embedder, error) {
 			cfg.BaseURL = OpenCodeGoBaseURL
 		}
 		if cfg.Model == "" {
-			cfg.Model = "text-embedding-3-small"
+			cfg.Model = DefaultEmbeddingModel
 		}
-		return &OpenAIEmbedder{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}, nil
+		return &openAIEmbedder{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}, nil
 	default:
 		return nil, fmt.Errorf("unknown EMBEDDINGS_PROVIDER %q (supported: opencode, hash)", cfg.Provider)
 	}
 }
 
-// OpenAIEmbedder calls an OpenAI-compatible POST {base}/embeddings endpoint.
-type OpenAIEmbedder struct {
+// openAIEmbedder calls an OpenAI-compatible POST {base}/embeddings endpoint.
+type openAIEmbedder struct {
 	cfg    EmbedderConfig
 	client *http.Client
 }
@@ -69,7 +71,7 @@ type OpenAIEmbedder struct {
 const embedBatch = 256
 
 // Embed implements Embedder, batching inputs and restoring input order by index.
-func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+func (e *openAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	out := make([][]float32, 0, len(texts))
 	for start := 0; start < len(texts); start += embedBatch {
 		batch, err := e.embedBatch(ctx, texts[start:min(start+embedBatch, len(texts))])
@@ -81,19 +83,24 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	return out, nil
 }
 
-func (e *OpenAIEmbedder) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+// embedBatch embeds one request's worth of texts. Caller cancellation is returned
+// as ctx.Err(), not ErrProvider, so it isn't blamed on the provider.
+func (e *openAIEmbedder) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
 	body, err := json.Marshal(map[string]any{"model": e.cfg.Model, "input": texts})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("marshal embeddings request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.cfg.BaseURL, "/")+"/embeddings", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build embeddings request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+e.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := e.client.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("%w: %w", ErrProvider, err)
 	}
 	defer res.Body.Close()
@@ -113,13 +120,15 @@ func (e *OpenAIEmbedder) embedBatch(ctx context.Context, texts []string) ([][]fl
 	if len(parsed.Data) != len(texts) {
 		return nil, fmt.Errorf("%w: got %d embeddings for %d inputs", ErrProvider, len(parsed.Data), len(texts))
 	}
-	sort.Slice(parsed.Data, func(i, j int) bool { return parsed.Data[i].Index < parsed.Data[j].Index })
 	out := make([][]float32, len(texts))
-	for i, d := range parsed.Data {
+	for _, d := range parsed.Data {
+		if d.Index < 0 || d.Index >= len(out) || out[d.Index] != nil {
+			return nil, fmt.Errorf("%w: invalid or duplicate index %d", ErrProvider, d.Index)
+		}
 		if len(d.Embedding) != Dims {
 			return nil, fmt.Errorf("%w: model %s returned %d dims, want %d", ErrProvider, e.cfg.Model, len(d.Embedding), Dims)
 		}
-		out[i] = d.Embedding
+		out[d.Index] = d.Embedding
 	}
 	return out, nil
 }

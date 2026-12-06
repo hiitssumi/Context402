@@ -57,9 +57,8 @@ func fakeEmbeddingsAPI(t *testing.T, calls *atomic.Int32) *httptest.Server {
 func TestOpenAICompatibleEmbedderPowersIndexAndSearch(t *testing.T) {
 	var calls atomic.Int32
 	api := fakeEmbeddingsAPI(t, &calls)
-	embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{
-		Provider: "opencode", BaseURL: api.URL, APIKey: "test-key", Model: "text-embedding-3-small",
-	})
+	// Model omitted: the default (text-embedding-3-small) must be sent.
+	embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{Provider: "opencode", BaseURL: api.URL, APIKey: "test-key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,23 +80,42 @@ func TestOpenAICompatibleEmbedderPowersIndexAndSearch(t *testing.T) {
 	}
 }
 
-func TestEmbeddingsUpstreamFailureIsAServerError(t *testing.T) {
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, `{"error":"rate limited"}`, http.StatusTooManyRequests)
-	}))
-	t.Cleanup(api.Close)
-	embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{Provider: "opencode", BaseURL: api.URL, APIKey: "k", Model: "text-embedding-3-small"})
-	if err != nil {
-		t.Fatal(err)
+func TestEmbeddingsProviderFailureIsBadGateway(t *testing.T) {
+	vec := func(n int) string { return "[" + strings.TrimSuffix(strings.Repeat("0.1,", n), ",") + "]" }
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"rate limited", http.StatusTooManyRequests, `{"error":"rate limited"}`},
+		{"server error", http.StatusInternalServerError, `oops`},
+		{"malformed JSON", http.StatusOK, `{"data":`},
+		{"too few embeddings", http.StatusOK, `{"data":[]}`},
+		{"wrong dims", http.StatusOK, `{"data":[{"index":0,"embedding":` + vec(3) + `}]}`},
+		{"index out of range", http.StatusOK, `{"data":[{"index":5,"embedding":` + vec(chunk.Dims) + `}]}`},
 	}
-	srv := httptest.NewServer(chunk.NewHandler(dbtest.Migrated(t), secret, embedder))
-	t.Cleanup(srv.Close)
+	pool := dbtest.Migrated(t)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				w.Write([]byte(tc.body)) //nolint:errcheck // test server
+			}))
+			defer api.Close()
+			embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{Provider: "opencode", BaseURL: api.URL, APIKey: "k"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(chunk.NewHandler(pool, secret, embedder))
+			defer srv.Close()
 
-	status := call(t, srv, http.MethodPost, "/internal/slices", map[string]any{
-		"owner": "demo.context402.eth", "title": "T", "visibility": "private", "source": "paste", "text": "# A\nbody",
-	}, nil)
-	if status != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502 when the embeddings provider fails", status)
+			status := call(t, srv, http.MethodPost, "/internal/slices", map[string]any{
+				"owner": "demo.context402.eth", "title": "T", "visibility": "private", "source": "paste", "text": "single chunk body",
+			}, nil)
+			if status != http.StatusBadGateway {
+				t.Fatalf("status = %d, want 502", status)
+			}
+		})
 	}
 }
 

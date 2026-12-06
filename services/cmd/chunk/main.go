@@ -24,7 +24,7 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 	embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{
-		Provider: serve.Env("EMBEDDINGS_PROVIDER"),
+		Provider: serve.Env("EMBEDDINGS_PROVIDER"), // required: no silent default
 		BaseURL:  os.Getenv("EMBEDDINGS_BASE_URL"),
 		APIKey:   os.Getenv("EMBEDDINGS_API_KEY"),
 		Model:    os.Getenv("EMBEDDINGS_MODEL"),

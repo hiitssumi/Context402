@@ -3,6 +3,7 @@ import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { fakeDeps } from "../src/adapters/fakes.js";
+import { InternalHttpError } from "../src/adapters/internal-http.js";
 import { canonicalRequest } from "../src/signing.js";
 
 const OWNER_ENS = "demo.context402.eth";
@@ -60,6 +61,13 @@ describe("POST /v1/owners/:ens/slices (paste import)", () => {
     expect(res.body.chunks).toBe(2);
     const hits = await deps.chunkService.search([res.body.slice.id], "travel", 5);
     expect(hits.map((h) => h.text)).toEqual(["# Travel\nBook two weeks ahead."]);
+  });
+
+  it("returns 502 when the Chunk service's embeddings provider is down", async () => {
+    deps.chunkService.failWith = new InternalHttpError(502, "embeddings provider unavailable", "/internal/slices");
+    const res = await signed("POST", path, paste);
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ error: "embeddings provider unavailable" });
   });
 
   it("defaults to a non-demo Private Slice with no source date", async () => {

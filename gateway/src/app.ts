@@ -31,9 +31,12 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
 
   app.use(ownerRoutes(deps, now));
 
-  // A Go service rejecting input (400) is the caller's error, not ours.
+  // Pass through Go-service statuses the caller should see: bad input (400) and
+  // an unavailable upstream provider (502). Anything else is our 500.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof InternalHttpError && err.status === 400) return void res.status(400).json({ error: err.detail });
+    if (err instanceof InternalHttpError && (err.status === 400 || err.status === 502)) {
+      return void res.status(err.status).json({ error: err.detail });
+    }
     next(err);
   });
 
