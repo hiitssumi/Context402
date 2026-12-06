@@ -1,7 +1,10 @@
 import { createApp } from "./app.js";
+import { SdkHederaWriter } from "./adapters/hedera-writer.js";
 import { HttpChunkService, HttpInferenceService } from "./adapters/internal-http.js";
 import { GoogleDrive } from "./adapters/drive.js";
+import { HttpMirrorNode } from "./adapters/mirror-node.js";
 import { NotionApi } from "./adapters/notion.js";
+import { SepoliaEnsResolver } from "./adapters/sepolia-ens.js";
 import type { Deps } from "./adapters/types.js";
 import { AesGcmSecretBox } from "./secret-box.js";
 
@@ -21,9 +24,9 @@ function notWired<T extends object>(name: string): T {
 const secret = env("INTERNAL_SECRET");
 const deps: Deps = {
   facilitator: notWired("facilitator"), // #6
-  hedera: notWired("hedera"), // #5, #6
-  mirrorNode: notWired("mirrorNode"), // #5
-  ens: notWired("ens"), // #5
+  hedera: new SdkHederaWriter(env("GATEWAY_ACCOUNT_ID"), env("GATEWAY_PRIVATE_KEY"), env("HCS_TOPIC_ID")),
+  mirrorNode: new HttpMirrorNode(process.env.MIRROR_NODE_URL ?? "https://testnet.mirrornode.hedera.com/api/v1"),
+  ens: new SepoliaEnsResolver(env("SEPOLIA_RPC_URL")),
   chunkService: new HttpChunkService(env("CHUNK_SVC_URL"), secret),
   inferenceService: new HttpInferenceService(env("INFERENCE_SVC_URL"), secret),
   notion: new NotionApi(),

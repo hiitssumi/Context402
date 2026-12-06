@@ -56,6 +56,7 @@ func NewHandler(pool *pgxpool.Pool, sharedSecret string, embedder Embedder) http
 	internal.HandleFunc("POST /internal/search", s.search)
 	internal.HandleFunc("PUT /internal/owners/{ens}/notion-token", s.putNotionToken)
 	internal.HandleFunc("GET /internal/owners/{ens}/notion-token", s.getNotionToken)
+	internal.HandleFunc("GET /internal/owners/{ens}/slices", s.listOwnerSlices)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
@@ -161,6 +162,17 @@ func (s *service) getSlice(w http.ResponseWriter, r *http.Request) {
 	}
 	slice, err := scanSlice(s.pool.QueryRow(r.Context(), "SELECT "+sliceColumns+" FROM slices WHERE id = $1", id))
 	respondSlice(w, slice, err)
+}
+
+// listOwnerSlices returns every Slice of one Owner, oldest first. Access is the Gateway's job.
+func (s *service) listOwnerSlices(w http.ResponseWriter, r *http.Request) {
+	rows, _ := s.pool.Query(r.Context(), "SELECT "+sliceColumns+" FROM slices WHERE owner = $1 ORDER BY created_at, id", r.PathValue("ens"))
+	slices, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Slice, error) { return scanSlice(row) })
+	if err != nil {
+		serverError(w, "list slices", err)
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"slices": slices})
 }
 
 type updateSliceRequest struct {

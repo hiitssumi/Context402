@@ -141,3 +141,13 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 - Simplify: shared name helpers and key lists, ensjs `isNullUniversalResolverError`/`getNameType` instead of regexes, records written per Owner (no suffix matching), approve before the commitment wait, deployments file written only on change.
 - Skipped: leaving placeholder accounts unset (AC wants Member names to carry hedera-account), parallel reads/writes (seconds at 4 names), ENS normalisation of labels (the stricter LABEL rule stays).
 - Open: real Hedera testnet accounts for the demo payout/Members (set `DEMO_*_ACCOUNT`, re-run publish); real endpoint URLs once the Gateway is deployed; `demo` is held by the builders' wallet, not an Owner wallet.
+
+## #5 Signed request, Access Check from ENS, catalog (branch `ticket/5-access-check`)
+
+- [ ] ADR-0010 Hedera request signing (ED25519/ECDSA via mirror-node key; canonical string = ADR-0004 format)
+- [ ] Gateway seam tests first (fakes): sig ok/bad/stale/unknown account; role only from Roster; Outside Agent sees Published only; role tags; 403 + HCS rejection link, no payment; catalog
+- [ ] Roster from ENS (60s cache): members → member names → role → tags
+- [ ] Chunk svc `GET /internal/owners/{ens}/slices` (+ Go seam test)
+- [ ] `GET /v1/owners/:ens/catalog` (sig optional); Access Check on `POST /v1/chunks` (403 path; allowed path → #6)
+- [ ] Real adapters: EnsResolver (viem, UniversalResolver v2), MirrorNode (REST), HederaWriter.submitMessage (@hashgraph/sdk) for rejections
+- [ ] verify-backend live vs Sepolia + Hedera testnet; code-review, simplify, PR, merge

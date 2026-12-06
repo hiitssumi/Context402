@@ -2,6 +2,8 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { InternalHttpError } from "./adapters/internal-http.js";
 import { ImportError } from "./import-error.js";
 import type { Deps } from "./adapters/types.js";
+import { callerRoutes } from "./caller-routes.js";
+import { UpstreamError } from "./errors.js";
 import { ownerRoutes } from "./owner-routes.js";
 import type { RawBodyRequest } from "./signing.js";
 
@@ -33,9 +35,10 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   });
 
   app.use(ownerRoutes(deps, now));
+  app.use(callerRoutes(deps, now));
 
   // Pass through Go-service statuses the caller should see: bad input (400) and
-  // an unavailable upstream provider (502). Anything else is our 500.
+  // an unavailable upstream provider (502); ENS / mirror node down is 502. Anything else is our 500.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if ((err as { type?: string }).type === "entity.too.large") {
       return void res.status(413).json({ error: `request body too large (limit ${BODY_LIMIT})` });
@@ -43,6 +46,10 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
     if (err instanceof ImportError) return void res.status(400).json({ error: err.message });
     if (err instanceof InternalHttpError && (err.status === 400 || err.status === 502)) {
       return void res.status(err.status).json({ error: err.detail });
+    }
+    if (err instanceof UpstreamError) {
+      console.error(err, err.cause);
+      return void res.status(502).json({ error: err.message });
     }
     next(err);
   });

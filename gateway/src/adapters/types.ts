@@ -61,6 +61,8 @@ export interface ChunkService {
   health(): Promise<boolean>;
   createSlice(slice: NewSlice): Promise<{ slice: Slice; chunks: number }>;
   getSlice(id: string): Promise<Slice | null>;
+  /** Every Slice of one Owner, oldest first. Access is decided by the Gateway. */
+  listSlices(owner: string): Promise<Slice[]>;
   updateSlice(id: string, update: SliceUpdate): Promise<Slice | null>;
   search(sliceIds: string[], query: string, k: number): Promise<ChunkHit[]>;
   /** Stores the Owner's sealed Notion token (ADR-0008); the Chunk service never sees plaintext. */
