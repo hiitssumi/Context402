@@ -1,6 +1,6 @@
 # Context402
 
-Context402 is the context layer for x402. An Owner uploads its context as Slices; Members and Outside Agents pay per query in HBAR; Context402 sells the engineering of retrieving, composing and governing that context, and writes a public Receipt to Hedera Consensus Service (HCS) for every paid query; if HCS is unreachable after settlement, the result is still returned with `receipt: null` and the failure is logged.
+Context402 is the context layer for x402. An Owner uploads its context as Slices, and Members and Outside Agents pay per query in HBAR. Context402 sells the engineering of retrieving, composing and governing that context, and writes a public Receipt to Hedera Consensus Service (HCS) for every paid query. If HCS is unreachable after settlement, the result is still returned with `receipt: null` and the failure is logged.
 
 **Testnet only.** Payments, Refunds, Owner payouts and Receipts are on Hedera testnet. ENS is on Sepolia. There is no mainnet support, and the HBAR here is test HBAR.
 
@@ -122,7 +122,7 @@ What **is** metered: each inference call (`0.05 ℏ`) and each Chunk fetch (`0.0
 
 Caller routes use the Hedera signature headers `x-c402-account`, `x-c402-ts`, `x-c402-sig` over `METHOD|path|sha256hex(body)|ts` (±60s). Owner routes use `x-c402-address`, `x-c402-ts`, `x-c402-sig` (EIP-191, same canonical string); the signer must be the current owner of the ENS name. Paid caller routes return `402` with a `PAYMENT-REQUIRED` header first; the paid retry carries `PAYMENT-SIGNATURE` and must repeat the signed request byte for byte.
 
-| Method | Path | Proof | Request | Response |
+| Method | Path | Auth | Request | Response |
 |---|---|---|---|---|
 | `GET` | `/health` | none | — | `200 {status:"ok"}` or `503 {status:"degraded",down:[...]}` |
 | `GET` | `/v1/owners/:ens/catalog` | optional caller signature; none = Outside Agent view | — | `{owner, account, role, slices:[{id,title,tags,visibility,sourceUpdatedAt,demo}]}` |
@@ -303,7 +303,7 @@ The planned `web/`, `mcp/` and `seed/` packages from the plan are not in this ch
 - **Testnet only.** Hedera testnet and ENS on Sepolia; no mainnet.
 - **Single Gateway instance.** Capped Quotes (120s, up to 10,000 open) and Query Quota counts live in Gateway memory. A restart drops open quotes and the day's counts. A second instance would split both.
 - **Ledger scope.** The ledger reads the latest 100 HCS messages and up to 2,000 Gateway transactions; older history needs paging or a Receipts table. The `quotes` and `receipts` tables exist but are not yet the source of the ledger.
-- **No rate limiting yet.** The replay guard is in-process, and a funded caller can still send many distinct rejected requests; rate limiting is left to deploy.
+- **No request throttling yet.** The replay guard is in-process, and a funded caller can still send many distinct rejected requests; request throttling is left to deploy.
 - **Deploy pending.** No public Gateway URL is recorded in this repository; the chain config defaults `agent-endpoint[web]` to the placeholder `https://context402.example`. The live test root is `demo.c402test.eth`; the real `demo.context402.eth` still has placeholder `0.0.0` Hedera accounts until its wallet re-runs `publish:sepolia` with `.env.demo`.
 - **No Qualifying Revenue yet.** The demo payers are builder-funded, so the ledger shows every payment as non-qualifying. It says so.
 - **Import coverage.** Paste, PDF, Notion and Drive are implemented; the Notion and Drive paths were not all live-tested with real third-party accounts (see `tasks/todo.md`).

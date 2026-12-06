@@ -1,13 +1,13 @@
 # AI use
 
-This file records how AI assistance was used to build Context402, what the product itself uses AI for, and where the prompts and specifications live in this repository. It is deliberately specific and does not claim work that is not in the repository.
+This file records how AI assistance was used to build Context402, what the product itself uses AI for, and where the prompts and specifications live in this repository.
 
 ## Tools and models
 
 | Where | Tool / model | What it did |
 |---|---|---|
-| Planning, implementation, review | Claude Code with Claude Opus 5.5 | Turned the interview notes into the build plan, wrote and reviewed large parts of the Gateway, Go services and chain scripts, and ran review passes. Commit trailers in the history name `Claude Opus 5.5`. |
-| Some implementation tickets and this file | OpenCode Go with DeepSeek V4.1 Flash | Implemented some tickets and wrote this README/AI-use update. |
+| Planning, review, and tickets #2–#12 | Claude Code with Claude Opus 5.5 | Ran the planning, implemented every earlier ticket (#2–#12: the Gateway, Go services, chain scripts, imports, Access Check, Orchestrated query, payouts, Query Quota and ledger), and reviewed every ticket. Commit trailers in the history name `Claude Opus 5.5`. |
+| Tickets #13, #17, #18 | OpenCode Go with DeepSeek V4.1 Flash | Implemented the Owner dashboard (#13), the MCP server (#17) and these docs (#18). Claude reviewed each of them. |
 | Product inference | OpenCode Go, `deepseek-v4.1-flash` primary and `glm-5.3-flash` fallback (ADR-0007) | Serves one model Step per call for `/v1/query` and `/v1/inference`. |
 | Product embeddings | OpenCode Go, `text-embedding-3-small` (ADR-0006) | Embeds Chunks at import and query text at search time. |
 
