@@ -5,6 +5,7 @@ import { createApp } from "../src/app.js";
 import { fakeDeps } from "../src/adapters/fakes.js";
 import { InternalHttpError } from "../src/adapters/internal-http.js";
 import { canonicalRequest } from "../src/signing.js";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 
 const OWNER_ENS = "demo.context402.eth";
 const NOW = 1_765_000_000; // fixed clock, unix seconds
@@ -187,5 +188,64 @@ describe("PATCH /v1/slices/:id", () => {
     const id = await createSlice();
     expect((await request(app).patch(`/v1/slices/${id}`).send({ tags: [] })).status).toBe(401);
     expect((await signed("PATCH", `/v1/slices/${id}`, { visibility: "everyone" })).status).toBe(400);
+  });
+});
+
+/** A real PDF with one page per entry, each page's lines drawn as text. */
+async function makePdf(pages: string[][]): Promise<string> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const lines of pages) {
+    const page = doc.addPage([600, 800]);
+    lines.forEach((line, i) => page.drawText(line, { x: 50, y: 750 - i * 20, size: 12, font }));
+  }
+  return Buffer.from(await doc.save()).toString("base64");
+}
+
+describe("POST /v1/owners/:ens/slices (PDF import)", () => {
+  const path = `/v1/owners/${OWNER_ENS}/slices`;
+  const meta = { title: "Travel policy", tags: ["ops"], visibility: "published", sourceUpdatedAt: "2026-11-30T09:00:00Z" };
+
+  it("extracts the PDF's text from every page and indexes it as a Slice with the Owner's metadata", async () => {
+    const pdf = await makePdf([["Book flights two weeks ahead."], ["Economy class only."]]);
+    const res = await signed("POST", path, { ...meta, pdf });
+
+    expect(res.status).toBe(201);
+    expect(res.body.slice).toMatchObject({ ...meta, owner: OWNER_ENS, source: "pdf", demo: false });
+    const [hit] = await deps.chunkService.search([res.body.slice.id], "economy", 5);
+    expect(hit.text).toContain("Book flights two weeks ahead.");
+    expect(hit.text).toContain("Economy class only.");
+  });
+
+  it("rejects a file that is not a PDF with 400", async () => {
+    const pdf = Buffer.from("PK\x03\x04 this is a zip, not a pdf").toString("base64");
+    const res = await signed("POST", path, { ...meta, pdf });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/not a PDF/);
+  });
+
+  it("rejects a corrupt PDF with 400", async () => {
+    const pdf = Buffer.from("%PDF-1.7\n garbage that is not a pdf body").toString("base64");
+    const res = await signed("POST", path, { ...meta, pdf });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/could not read PDF/);
+  });
+
+  it("rejects a PDF with no extractable text (e.g. a scan) with 400", async () => {
+    const res = await signed("POST", path, { ...meta, pdf: await makePdf([[]]) });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/no extractable text/);
+  });
+
+  it("rejects pdf that is not base64, and sending both or neither of text and pdf, with 400", async () => {
+    const pdf = await makePdf([["hello"]]);
+    expect((await signed("POST", path, { ...meta, pdf: "not base64!!" })).status).toBe(400);
+    expect((await signed("POST", path, { ...meta, pdf, text: "hello" })).body.error).toMatch(/exactly one of text or pdf/);
+    expect((await signed("POST", path, meta)).body.error).toMatch(/exactly one of text or pdf/);
+  });
+
+  it("does not index anything for a rejected PDF", async () => {
+    await signed("POST", path, { ...meta, pdf: Buffer.from("nope").toString("base64") });
+    expect(deps.chunkService.slices.size).toBe(0);
   });
 });

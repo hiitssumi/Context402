@@ -72,3 +72,12 @@ OpenCode confirmed (user email, 2026-12-06) Go subscription may serve this backe
 - Go seam: 8 inference tests (message, first tool call, OpenAI replay, fallback, 11 502 cases incl. no-fallback on 4xx, 8 400 cases, null args, config).
 - Review fixes: no fallback on 4xx, null content on tool-call turns, blank reply/unoffered tool → 502, cancellation unanswered, tool-call + parameters validation, stale ADR-0006/lesson.
 - Next: Gateway `/v1/query` loop (#8, blocked by #5 → B #3).
+
+## #14 PDF import (branch `ticket/14-pdf-import`)
+
+Seam: Gateway public API (supertest + fakes). Same route as paste: `POST /v1/owners/:ens/slices` with `pdf` (base64) instead of `text`, so EIP-191 signing (ADR-0004) is unchanged.
+
+- [ ] Skills: `verify-frontend` has no reputable source (only 1–2-install copies on skills.sh), so it's not installed and UI checks are done by hand in the built-in browser. `babysit-pr` installed from t3dotgg/tstack (2.1K installs).
+- [ ] Gateway-seam tests: PDF text → Slice (`source: "pdf"`, Owner tags/visibility/date); text + pdf both/neither → 400; non-PDF bytes → 400; corrupt PDF → 400; PDF with no text → 400; bad base64 → 400
+- [ ] `extractPdfText` (unpdf / pdfjs), size limit stays at the 5mb JSON limit
+- [ ] code-review, simplify, PR, merge, close #14
