@@ -57,7 +57,7 @@ The decision of whether a caller may read a Slice, made before any price is quot
 _Avoid_: Auth, gate
 
 **Query Quota**:
-The number of queries a Role may make in a period, enforced by the Access Check.
+The number of paid queries each Member of a Role may make per UTC day, enforced by the Access Check and counted only once a payment settles (ADR-0014).
 _Avoid_: Spend cap, rate limit
 
 **Step**:

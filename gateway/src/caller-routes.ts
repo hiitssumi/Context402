@@ -5,6 +5,7 @@ import { hederaSignature } from "./hedera-signing.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
 import { x402Payments, type Transfer } from "./payment.js";
 import { qualifyingCheck } from "./qualifying.js";
+import { quotaBook } from "./quota.js";
 import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -23,6 +24,7 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   const roster = rosterCache(deps.ens, now);
   const { paid, refund: sendRefund, payout: sendPayout } = x402Payments(deps, now);
   const isQualifying = qualifyingCheck(deps.mirrorNode, opts.builderAccounts, opts.gatewayAccount);
+  const quotas = quotaBook(now);
 
   /** The Owner's Slices this caller may read, and the caller's Role. */
   async function access(owner: string, account: string | null) {
@@ -34,13 +36,21 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   /** Access Check for `requested` Slices (default: all readable). Sends the 403 + HCS rejection itself; null then. */
   async function check(res: Response, owner: string, account: HederaAccountId, requested?: string[]) {
     const { role, readable, payout } = await access(owner, account);
+    if (role?.quota !== undefined && quotas.used(owner, account) >= role.quota) {
+      await reject(res, { owner, account, role, sliceIds: requested ?? [], reason: `Query Quota of ${role.quota} per day used up` });
+      return null;
+    }
     const readableIds = new Set(readable.map((s) => s.id));
     const sliceIds = requested ?? [...readableIds];
     if (sliceIds.length > 0 && sliceIds.every((id) => readableIds.has(id))) {
       const slices = new Map(readable.map((s) => [s.id, s]));
       /** A Chunk search over the allowed Slices; hits outside them (never expected) are dropped before any charge. */
       const search = async (query: string, k: number) => (await deps.chunkService.search(sliceIds, query, k)).filter((h) => slices.has(h.sliceId));
-      return { slices, search, payout, outsideAgent: role === null };
+      /** Counts a paid query against the Role's Query Quota (call once its payment has settled). */
+      const countPaid = () => {
+        if (role?.quota !== undefined) quotas.count(owner, account);
+      };
+      return { slices, search, payout, outsideAgent: role === null, countPaid };
     }
     const reason = sliceIds.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
     await reject(res, { owner, account, role, sliceIds: requested ?? [], reason });
@@ -68,6 +78,7 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
     const price = { cap: CHUNK_FETCH_PRICE, resource: "/v1/chunks", description: "Context402 Chunk query" };
     const done = await paid(req, res, account, price, () => allowed.search(body.query, body.k));
     if (!done) return;
+    allowed.countPaid();
     const hits = done.result;
     const steps: Step[] = [chunkFetchStep(hits)];
     const share = await ownerShare(done.quote, done.quote.amount, hits, allowed);
@@ -100,6 +111,7 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
       }),
     );
     if (!done) return;
+    allowed.countPaid();
     const { answer, partial, steps, charged, hits } = done.result;
     const refund = partial ? null : await sendRefund(done.quote, charged);
     const share = await ownerShare(done.quote, charged, hits, allowed);
