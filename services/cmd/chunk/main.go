@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -22,7 +23,12 @@ func main() {
 	if err := migrations.Apply(ctx, pool); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	embedder, err := chunk.NewEmbedder(serve.Env("EMBEDDINGS_PROVIDER"))
+	embedder, err := chunk.NewEmbedder(chunk.EmbedderConfig{
+		Provider: serve.Env("EMBEDDINGS_PROVIDER"), // required: no silent default
+		BaseURL:  os.Getenv("EMBEDDINGS_BASE_URL"),
+		APIKey:   os.Getenv("EMBEDDINGS_API_KEY"),
+		Model:    os.Getenv("EMBEDDINGS_MODEL"),
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
