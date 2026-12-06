@@ -61,6 +61,8 @@ func NewHandler(sharedSecret string, model Model) http.Handler {
 		}
 		res, err := model.Step(r.Context(), req)
 		switch {
+		case r.Context().Err() != nil:
+			return // caller gone: nothing to answer
 		case errors.Is(err, ErrProvider):
 			log.Printf("inference: step: %v", err)
 			http.Error(w, "inference provider unavailable", http.StatusBadGateway)
@@ -96,10 +98,15 @@ func validate(req StepRequest) error {
 		if m.Role == "tool" && m.ToolCallID == "" {
 			return fmt.Errorf("messages[%d]: tool message needs toolCallId", i)
 		}
+		for j, tc := range m.ToolCalls {
+			if tc.ID == "" || tc.Name == "" {
+				return fmt.Errorf("messages[%d].toolCalls[%d]: id and name required", i, j)
+			}
+		}
 	}
 	for i, t := range req.Tools {
-		if t.Name == "" {
-			return fmt.Errorf("tools[%d]: name required", i)
+		if t.Name == "" || t.Parameters == nil {
+			return fmt.Errorf("tools[%d]: name and parameters required", i)
 		}
 	}
 	return nil

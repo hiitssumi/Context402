@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,6 +24,9 @@ const (
 
 // ErrProvider marks a failure of the external inference provider.
 var ErrProvider = errors.New("inference provider failed")
+
+// errRejected marks a provider 4xx (bad key, bad request): another model won't help.
+var errRejected = errors.New("request rejected")
 
 // Config configures the OpenAI-compatible chat provider (INFERENCE_* env vars).
 type Config struct {
@@ -53,11 +57,11 @@ type chatModel struct {
 	client *http.Client
 }
 
-// Step asks the primary model, then the fallback model if the provider failed.
-// Caller cancellation is returned as ctx.Err(), never retried or blamed on the provider.
+// Step asks the primary model, then the fallback model if the primary was down
+// or replied unusably. Rejected requests and caller cancellation are not retried.
 func (m *chatModel) Step(ctx context.Context, req StepRequest) (StepResult, error) {
 	res, err := m.complete(ctx, m.cfg.Model, req)
-	if !errors.Is(err, ErrProvider) {
+	if !errors.Is(err, ErrProvider) || errors.Is(err, errRejected) {
 		return res, err
 	}
 	log.Printf("inference: %s failed, falling back to %s: %v", m.cfg.Model, m.cfg.FallbackModel, err)
@@ -110,7 +114,11 @@ func (m *chatModel) complete(ctx context.Context, model string, req StepRequest)
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512)) //nolint:errcheck // best-effort detail for the error
-		return StepResult{}, fmt.Errorf("%w: %s: status %d: %s", ErrProvider, model, res.StatusCode, bytes.TrimSpace(msg))
+		err := fmt.Errorf("%w: %s: status %d: %s", ErrProvider, model, res.StatusCode, bytes.TrimSpace(msg))
+		if res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
+			err = fmt.Errorf("%w: %w", errRejected, err)
+		}
+		return StepResult{}, err
 	}
 	var parsed struct {
 		Choices []struct {
@@ -123,23 +131,27 @@ func (m *chatModel) complete(ctx context.Context, model string, req StepRequest)
 	if len(parsed.Choices) == 0 {
 		return StepResult{}, fmt.Errorf("%w: %s: no choices", ErrProvider, model)
 	}
-	return stepResult(model, parsed.Choices[0].Message)
+	return stepResult(model, parsed.Choices[0].Message, req.Tools)
 }
 
-// stepResult turns the model's reply into a Step: its first tool call, else its text.
-func stepResult(model string, msg oaMessage) (StepResult, error) {
+// stepResult turns the model's reply into a Step: its first tool call (which must
+// be an offered tool), else its non-blank text.
+func stepResult(model string, msg oaMessage, offered []Tool) (StepResult, error) {
 	if len(msg.ToolCalls) > 0 {
 		tc := msg.ToolCalls[0]
 		var args map[string]any
 		if err := json.Unmarshal([]byte(cmp.Or(tc.Function.Arguments, "{}")), &args); err != nil {
 			return StepResult{}, fmt.Errorf("%w: %s: tool arguments: %w", ErrProvider, model, err)
 		}
-		if tc.ID == "" || tc.Function.Name == "" {
-			return StepResult{}, fmt.Errorf("%w: %s: tool call missing id or name", ErrProvider, model)
+		if tc.ID == "" || !slices.ContainsFunc(offered, func(t Tool) bool { return t.Name == tc.Function.Name }) {
+			return StepResult{}, fmt.Errorf("%w: %s: tool call %q (id %q) not offered or missing id", ErrProvider, model, tc.Function.Name, tc.ID)
+		}
+		if args == nil {
+			args = map[string]any{}
 		}
 		return StepResult{ToolCall: &ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args}}, nil
 	}
-	if msg.Content == nil {
+	if msg.Content == nil || strings.TrimSpace(*msg.Content) == "" {
 		return StepResult{}, fmt.Errorf("%w: %s: empty reply", ErrProvider, model)
 	}
 	return StepResult{Message: msg.Content}, nil
@@ -148,8 +160,10 @@ func stepResult(model string, msg oaMessage) (StepResult, error) {
 func chatRequest(model string, req StepRequest) map[string]any {
 	msgs := make([]oaMessage, len(req.Messages))
 	for i, m := range req.Messages {
-		content := m.Content
-		om := oaMessage{Role: m.Role, Content: &content, ToolCallID: m.ToolCallID}
+		om := oaMessage{Role: m.Role, ToolCallID: m.ToolCallID}
+		if m.Content != "" || len(m.ToolCalls) == 0 {
+			om.Content = &m.Content // a tool-call turn without text sends null
+		}
 		for _, tc := range m.ToolCalls {
 			args, _ := json.Marshal(tc.Arguments) //nolint:errcheck // decoded from JSON, re-encodes
 			om.ToolCalls = append(om.ToolCalls, oaToolCall{ID: tc.ID, Type: "function", Function: oaFunction{Name: tc.Name, Arguments: string(args)}})

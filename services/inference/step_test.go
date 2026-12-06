@@ -148,6 +148,9 @@ func TestStepReplaysToolCallsAndResultsInOpenAIFormat(t *testing.T) {
 	asst, tool := msgs[2].(map[string]any), msgs[3].(map[string]any)
 	call := asst["tool_calls"].([]any)[0].(map[string]any)
 	fn := call["function"].(map[string]any)
+	if asst["content"] != nil {
+		t.Fatalf("tool-call turn content = %q, want null", asst["content"])
+	}
 	if call["id"] != "call_1" || call["type"] != "function" || fn["name"] != "fetch_chunks" || fn["arguments"] != `{"query":"travel"}` {
 		t.Fatalf("assistant replay: %v", asst)
 	}
@@ -180,13 +183,19 @@ func TestStepProviderFailuresReturn502(t *testing.T) {
 		name   string
 		status int
 		body   string
+		calls  int // 2 = fallback tried; 1 = request rejected, so no fallback
 	}{
-		{"both models 500", 500, `{"error":"down"}`},
-		{"not JSON", 200, `<html>`},
-		{"no choices", 200, `{"choices":[]}`},
-		{"null content and no tool call", 200, `{"choices":[{"message":{"role":"assistant","content":null}}]}`},
-		{"tool arguments not JSON", 200, toolCalls([3]string{"call_1", "fetch_chunks", `{query:`})},
-		{"tool call without id", 200, toolCalls([3]string{"", "fetch_chunks", `{}`})},
+		{"both models 500", 500, `{"error":"down"}`, 2},
+		{"rate limited", 429, `{"error":"slow down"}`, 2},
+		{"not JSON", 200, `<html>`, 2},
+		{"no choices", 200, `{"choices":[]}`, 2},
+		{"null content and no tool call", 200, `{"choices":[{"message":{"role":"assistant","content":null}}]}`, 2},
+		{"blank content and no tool call", 200, answer("  "), 2},
+		{"tool arguments not JSON", 200, toolCalls([3]string{"call_1", "fetch_chunks", `{query:`}), 2},
+		{"tool call without id", 200, toolCalls([3]string{"", "fetch_chunks", `{}`}), 2},
+		{"tool not offered", 200, toolCalls([3]string{"call_1", "delete_everything", `{}`}), 2},
+		{"bad key", 401, `{"error":"unauthorized"}`, 1},
+		{"request rejected", 400, `{"error":"bad request"}`, 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,8 +205,8 @@ func TestStepProviderFailuresReturn502(t *testing.T) {
 			if status != http.StatusBadGateway {
 				t.Fatalf("status = %d, want 502", status)
 			}
-			if len(up.reqs) != 2 {
-				t.Fatalf("upstream calls = %d, want 2 (primary + fallback)", len(up.reqs))
+			if len(up.reqs) != tc.calls {
+				t.Fatalf("upstream calls = %d, want %d", len(up.reqs), tc.calls)
 			}
 		})
 	}
@@ -211,6 +220,8 @@ func TestStepRejectsBadInputWith400(t *testing.T) {
 		{"bad role", `{"sessionId":"q","messages":[{"role":"robot","content":"hi"}]}`},
 		{"tool message without toolCallId", `{"sessionId":"q","messages":[{"role":"tool","content":"x"}]}`},
 		{"tool without name", `{"sessionId":"q","messages":` + userAsks + `,"tools":[{"description":"x"}]}`},
+		{"tool without parameters", `{"sessionId":"q","messages":` + userAsks + `,"tools":[{"name":"fetch_chunks"}]}`},
+		{"assistant tool call without id", `{"sessionId":"q","messages":[{"role":"assistant","content":"","toolCalls":[{"name":"fetch_chunks"}]}]}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,4 +250,16 @@ func equalJSON(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
+}
+
+func TestStepNullToolArgumentsBecomeEmptyObject(t *testing.T) {
+	up := &upstream{reply: func(int, string) (int, string) { return 200, toolCalls([3]string{"call_1", "fetch_chunks", `null`}) }}
+	srv := newStepServer(t, up)
+
+	status, out := postStep(t, srv, stepBody(userAsks))
+
+	got, _ := out["toolCall"].(map[string]any)
+	if status != 200 || !equalJSON(got["arguments"], map[string]any{}) {
+		t.Fatalf("got %d %v", status, out)
+	}
 }
