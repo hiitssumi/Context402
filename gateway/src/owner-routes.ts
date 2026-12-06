@@ -2,7 +2,7 @@ import { Router, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
 import type { Deps, NewSlice, SliceSource, SliceUpdate } from "./adapters/types.js";
-import { extractPdfText, PdfError } from "./pdf.js";
+import { extractPdfText } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
 
 /** Owner routes: signed by the Owner wallet that holds the ENS name (ADR-0004). */
@@ -40,15 +40,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
     const source: SliceSource = body.pdf === undefined ? "paste" : "pdf";
-    let text: string = body.text;
-    if (source === "pdf") {
-      try {
-        text = await extractPdfText(body.pdf);
-      } catch (err) {
-        if (err instanceof PdfError) return void res.status(400).json({ error: err.message });
-        throw err;
-      }
-    }
+    const text: string = source === "pdf" ? await extractPdfText(body.pdf) : body.text;
 
     const slice: NewSlice = {
       owner: ens,
