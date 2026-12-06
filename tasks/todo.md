@@ -158,3 +158,15 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 - Tests: 105 Gateway, Go chunk/inference/migrations green.
 - Review fixes: replayed signed request → 401 (HCS spend), sliceIds ≤50 UUIDs (public topic), catalog returns listing fields only (no sourceUrl), Roster cache ≤1000 Owners, ≤100 Members read, mirror cache ≤10k, HashScan link = `/transaction/<mirror tx id>` (no per-message page), ADR renumbered 0010.
 - Skipped: rate limiting (deploy #7), rejections DB row (with #6 receipts), shared replay guard for Owner routes (idempotent writes, ADR-0004), adapters throwing UpstreamError themselves, shared key parser across chain/gateway packages.
+
+## #6 Paid Chunk query (branch `ticket/6-paid-chunks`)
+
+x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer from /supported), `@x402/core` + `@x402/hedera` 2.32.0. Per-request amount → 402 built by hand (core server + facilitator client), not middleware.
+
+- [ ] ADR-0011: Capped Quote = x402 `exact` requirements built per request; quotes in Gateway memory (120s, single use, bound to account + body hash); verify → Chunk search → settle → HCS Receipt; payTo = Gateway account
+- [ ] Facilitator adapter: `requirements(amount, extra)`, `verify`, `settle` (payer + mirror-form tx id); fake
+- [ ] Seam tests first: 402 quote (tinybars, 120s, account), paid → chunks + citations + Receipt payload + HashScan links, expiry, other-account quote, payer ≠ signer, reuse, body change, bad header 400, Access Check before payment, settle failure, HCS failure
+- [ ] `POST /v1/chunks` paid path; Chunk fetch = 0.01 ℏ (1_000_000 tinybars)
+- [ ] Real adapter (x402ResourceServer + HTTPFacilitatorClient + ExactHederaScheme), wired in main
+- [ ] Smoke script (`npm run smoke`, real keys): ENS → endpoint → signed query → 402 → pay → Chunks + Receipt; intern → 403, no payment
+- [ ] verify-backend live, code-review, simplify, PR, merge
