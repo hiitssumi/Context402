@@ -41,6 +41,25 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     }
   }
 
+  // Owner dashboard: every Slice of the Owner, Private and Published (the Owner's own view).
+  router.get("/v1/owners/:ens/slices", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
+    const slices = (await deps.chunkService.listSlices(ens)).map(
+      ({ id, title, tags, visibility, source, sourceUrl, sourceUpdatedAt, demo }) => ({
+        id,
+        title,
+        tags,
+        visibility,
+        source,
+        sourceUrl,
+        sourceUpdatedAt,
+        demo,
+      }),
+    );
+    res.json({ slices });
+  });
+
   // Paste or PDF import: `text` (text/markdown) or `pdf` (base64) becomes a Slice.
   router.post("/v1/owners/:ens/slices", signed, async (req, res) => {
     const ens = await ownedEns(req, res);

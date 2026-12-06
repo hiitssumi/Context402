@@ -248,20 +248,47 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Review fixes: settlement counted once + must be paid by the Receipt's payer; Refund/payout amounts verified against the Gateway's debit; revenue = price − sent Refund; malformed Receipts skipped; qualifying checks in parallel per payer; failed build never wipes a newer cache entry; `hashscan` in its own module.
 - Skipped: per-row links for network fees, receipts table (later), ledger paging beyond 100 messages.
 
+## #13 part 1 Owner dashboard (Slices) (branch `ticket/13-dashboard-slices`)
+
+Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-tested against the Gateway's own verifier.
+
+- [x] Gateway-seam tests first: `GET /v1/owners/:ens/slices` lists all of the Owner's Slices (Private + Published) with listing fields only; another Owner's Slices excluded; empty list; normalized ENS; stranger → 403, unsigned → 401, bad ENS → 400
+- [x] `GET /v1/owners/:ens/slices` (same `requireEvmSignature` + ENS-holder check as the other Owner routes)
+- [x] CORS for the browser SPA (`CORS_ORIGIN`, default `*`, preflight without a signature) — required for direct Gateway calls (ADR-0017)
+- [x] `web/`: Vite + React + TypeScript SPA, pinned versions; injected wallet (Sepolia), ENS normalization, Slice list, paste upload, inline tags/visibility/source-date edits, 400/401/403 hints, light/dark + phone width
+- [x] `web/src/signing.ts` builds ADR-0004's canonical string and headers; `web/test/gateway-contract.test.ts` imports the Gateway's `canonicalRequest` and pins the same vectors (fixed literal too); web tests cover canonical/byte-identity/error mapping
+- [x] CI `web` job: `npm ci`, typecheck, test, build
+- [x] ADR-0017: SPA calling the Gateway directly, signed by the Owner wallet, no server session
+
+### Review (#13 part 1)
+- Part 1 criteria met: wallet connects → enters an ENS name → `GET /v1/owners/:ens/slices` returns only that Owner's Slices (Private and Published); paste upload and inline tags/visibility/source-date edits use the existing signed Owner routes.
+- Tests after the fixes below: Gateway 176 (7 CORS, owner-list CORS still covered); web 49 (signing, Gateway contract, API error mapping, dates, draft diff, wallet events, URL safety).
+- `viem 2.58.10` was requested by the ticket but is newer than the 2-week rule (published 2026-12-04, matching `gateway`'s range); all other versions were published before 2026-11-22. `react`/`react-dom` 19.1.10 checked: published 2026-10-14 (≥2 weeks before 2026-12-06), kept pinned.
+- Unverified here: a real browser wallet and the UI end-to-end (no desktop browser attached in this session; the Gateway→route flows are covered by supertest, the signer by the contract test). No live Gateway/Sepolia run.
+- Part 2 (Roles/Roster editor, ENS writes, onboarding) not started.
+
+### Review fixes (#13 part 1, second pass)
+- Source dates: inline edits send only fields whose draft differs from the Slice. The date is compared as the `datetime-local` text, so an untouched seconds-precision timestamp (e.g. Notion `lastEditedTime`) is never rounded to the minute or shifted through the browser timezone; no change = no API call. Tests cover non-minute-aligned values.
+- Wallet events: `accountsChanged`/`chainChanged` rebuild the signer for the current account/chain (or disconnect when no account), update the wrong-chain banner, and clear Owner-specific state; the watcher unsubscribes on disconnect and unmount.
+- CORS is scoped to `/v1/owners/...` and `/v1/slices/...` only: `Vary: Origin`, `Access-Control-Max-Age: 600`, unsigned preflight 204; paid x402 routes and `/ledger` get no CORS headers. `.env.example` comment now says no cookies, every request carries its own signature.
+- Source link is a link only for `http:`/`https:` URLs (parsed with `new URL`, rendered with `rel="noopener noreferrer"`); anything else is plain text.
+- Gateway test no longer imports `web/`: the canonical contract test moved to `web/test/gateway-contract.test.ts` (imports the Gateway's `canonicalRequest`, plus a fixed literal vector), so the Gateway CI job does not install `web`.
+- `web/App.tsx` split into `OwnerForm`, `UploadForm`, and `SliceCard` (owning its draft state), with `patch.ts`/`url.ts`/`format.ts`; the stale `{ ...draft, tags }` closure and the shared `drafts` map are gone.
+
 ## #17 MCP server (branch `ticket/17-mcp-server`)
 
 Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (no network, no x402, no HBAR).
 
-- [x] `mcp/` package (ESM): `@modelcontextprotocol/sdk` 1.32.2 (published 2026-10-23), viem 2.58.10, x402 2.32.0, Hedera SDKs; `start` / `test` / `typecheck`
+- [x] `mcp/` package (ESM): `@modelcontextprotocol/sdk` 1.32.2 (published 2026-10-23), viem 2.58.4, x402 2.32.0, Hedera SDKs; `start` / `test` / `typecheck`
 - [x] Tests first: `agent-endpoint[mcp]` discovery (+ missing-record error), signatures verify with the account's public key over ADR-0004's canonical string, catalog mapping, 402 → pay → identical body retry, quote above `MAX_QUOTE_HBAR` refused, 403 reason + HashScan link with no payment, Receipt decode + HashScan link, config parsing
 - [x] Core logic in plain functions with injected base URL, ENS lookup, signer, payer, fetch and clock; `src/server.ts` only wires the three MCP tools over stdio
 - [x] Real payer: `x402HTTPClient` + `ExactHederaScheme` from the Budget Wallet, same approach as `gateway/scripts/smoke-testnet.ts`
 - [x] ADR-0016 (local stdio, key stays local, ENS discovery, quote ceiling), `mcp/README.md` (Claude Desktop/Code config with placeholders), CI `mcp` job
-- [x] `npm run typecheck` + 14 tests green in `mcp/`; Gateway 161 still green; stdio boot lists all three tools
+- [x] `npm run typecheck` + tests green in `mcp/`; Gateway suite still green; stdio boot lists all three tools
 
 ### Review (#17)
 - All 3 ACs met: tools `list_slices`, `query_context`, `get_receipt`; every Gateway request signed with the Budget Wallet and its 402 Capped Quote paid from it (refused above `MAX_QUOTE_HBAR`); the Gateway origin comes only from the Owner's `agent-endpoint[mcp]` record (or the local-dev `GATEWAY_URL`).
-- Tests: 34 MCP tests over a fake Gateway + fake mirror (no network); real key generated per test, requests verified with its public key. Gateway suite 162 (canonical-vector test added).
+- Tests: MCP suite over a fake Gateway + fake mirror (no network); real key generated per test, requests verified with its public key. After the `main` merge: 37 MCP, 180 Gateway, 48 web.
 - Review fixes:
   - Chunked Receipts: when `chunk_info.total > 1`, fetch the neighbours, keep the same initial transaction id, order by `chunk_info.number`, concatenate, then parse (tests for the first and last chunk); mirror 404s retried 4× with a short delay for lag.
   - Spend ceiling on the signed payload (`payload.accepted.amount`, native `0.0.0` on `hedera:testnet` only), not on `accepts[0]`; the same ceiling is the x402 client's atomic `maxAmountPerPayment`. Real payer path tested with an injected `createPaymentPayload` that returns a different amount.
@@ -269,7 +296,7 @@ Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (
   - `settlement` (txId + HashScan link) passed through in `query_context`.
   - ENS-derived endpoints must be `https:`; `http:` only for a `localhost`/`127.0.0.1` `GATEWAY_URL`.
   - Startup key↔account check against `GET /accounts/{id}` (`PublicKey.toStringRaw()`); unknown account and mismatch both fail clearly.
-  - Canonical signing golden vector asserted in both `mcp/` and `gateway/test/canonical-vector.test.ts` (same literal).
+  - Canonical signing vectors asserted in `mcp/test/canonical.test.ts`, `gateway/test/canonical-vector.test.ts` and `web/test/gateway-contract.test.ts` (the same literal vectors in all three).
   - Every `mcp/package.json` version exact and published ≤ 2026-11-22 (`viem` 2.58.4, `vitest` 5.1.1, `@types/node` 22.20.5; `@hashgraph/sdk` 2.81.0 matches the Gateway lock); lockfile regenerated.
   - SDK in-memory transport test: `listTools` returns the three tools, a failing tool is `isError: true` with its message.
   - Cleanups: dropped `Quote.payTo`; `error instanceof Error`; required `visibility`/`sourceUpdatedAt`; the `maxSteps` description no longer hard-codes 0.05 ℏ; payer comment (mirrors smoke script, why two Hedera SDKs); HashScan network from `HASHSCAN_NETWORK` (default `testnet`).
@@ -277,3 +304,31 @@ Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (
 - Verified: a real MCP client over stdio lists `["list_slices","query_context","get_receipt"]`.
 - Not live-tested against Sepolia/testnet (no funded Member key in this session); the real x402 payer path mirrors the passing smoke script's code.
 - Open: Owner ENS records currently advertise the root `context402.eth`; an Owner needs `agent-endpoint[mcp]` under its own name for the server to start.
+
+### Merge `main` (#17)
+- Merged `origin/main` (PR #34 dashboard, PR #35 README) without force-push. Conflicts: `gateway/test/canonical-vector.test.ts` (add/add) kept main's multi-vector file, shared with `web/test/gateway-contract.test.ts`; `mcp/test/canonical.test.ts` replaced its single vector with the same three literal vectors, so Gateway, web and MCP pin one set. `tasks/todo.md` and `.github/workflows/ci.yml` kept both sides (CI now has `gateway`, `chain`, `web`, `mcp`, `services`). The branch's single-vector Gateway copy is dropped.
+- README gained an MCP server section (stdio, Budget Wallet signs and pays, `agent-endpoint[mcp]` discovery over https, three tools, env vars, `MAX_QUOTE_HBAR`, client setup pointer, `mcp/` layout, ADR-0016, live-testing limit); `docs/ai-use.md` credits DeepSeek V4.1 Flash (OpenCode Go) with #17 and points at `mcp/README.md`.
+- Verified: `mcp` typecheck + 37 tests, `gateway` typecheck + 180 tests, `web` typecheck + 48 tests.
+
+## #18 README + AI-use docs (branch `ticket/18-readme`)
+
+Documentation only; no code or behaviour changes.
+
+Merged `origin/main` (PR #34): README documents the `web/` Owner dashboard and how to run it, `GET /v1/owners/:ens/slices`, `CORS_ORIGIN`, ADR-0017 and the `web/` repo layout; the "no dashboard" claims and the MCP mention are gone. `docs/ai-use.md` drops the MCP server claim.
+
+- [x] README: what it is, testnet-only warning, flow, Mermaid architecture, ENS records
+- [x] README: economic model from code/ADRs (Step prices, Capped Quote, Refund, cap hit, Owner payout, Qualifying Revenue, Query Quota, who pays network fees)
+- [x] README: honest off-chain costs (OpenCode Go inference/embeddings, Neon, hosting) and what is/isn't metered
+- [x] README: API reference, setup per package, tests, smoke script, chain demo scripts
+- [x] README: verify section with HashScan topic/account links; `/ledger`
+- [x] README: repo layout, ADR index, status/limits (single Gateway instance, in-memory quotes/quota, deploy pending, placeholder accounts)
+- [x] `docs/ai-use.md`: tools/models, work organisation, prompts/specs in repo, product LLM use, honest limits
+- [x] Relative-link check; facts checked against `context402-plan.md`, `GLOSSARY.md`, ADRs, `tasks/todo.md` and code
+- [x] Commit + push `ticket/18-readme` (no PR per instruction)
+
+### Review (#18)
+- README now covers the acceptance criteria: setup, architecture, economic model, testnet-only, HashScan links. Off-chain LLM/embedding costs are disclosed as builder-paid and not in Step prices.
+- `docs/ai-use.md` names Claude Code/Claude Opus 5.5 and OpenCode Go DeepSeek for implementation, plus the product's OpenCode Go inference/embeddings, and points at the real spec files.
+- Live ids cited: topic `0.0.11762143`, Gateway `0.0.11762141`, Outside Agent `0.0.11762142`, payout `0.0.11761657`, Members `0.0.11761655`/`0.0.11761656`, Blocky402 fee payer `0.0.7162784`, test root `demo.c402test.eth`.
+- Left out: hard-coded transaction links (no transaction ids in `tasks/todo.md`); the Gateway generates them in responses and on `/ledger`. No live public Gateway URL (deploy pending), and no mainnet claims.
+- No tests run for this ticket (Markdown only); link check passed.
