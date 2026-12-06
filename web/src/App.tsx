@@ -91,10 +91,10 @@ export default function App() {
             </TabsList>
             <span className="text-sm font-medium">{owner}</span>
           </div>
-          <TabsContent value="slices">
+          <TabsContent value="slices" keepMounted>
             <SlicesPanel wallet={wallet} owner={owner} />
           </TabsContent>
-          <TabsContent value="roster">
+          <TabsContent value="roster" keepMounted>
             <RosterPanel wallet={wallet} owner={owner} />
           </TabsContent>
         </Tabs>

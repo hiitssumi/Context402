@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { OwnerWallet } from "@/lib/ens";
 import { gateway, type Slice, type Visibility } from "@/lib/gateway";
 
+const byTitle = (slices: Slice[]) => [...slices].sort((a, b) => a.title.localeCompare(b.title));
 const splitTags = (s: string) => s.split(",").map((t) => t.trim()).filter(Boolean);
 /** RFC 3339 → the yyyy-mm-dd a date input shows, and back (midnight UTC). */
 const toDate = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
@@ -33,7 +34,7 @@ export function SlicesPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
     setError(null);
     try {
       const { slices } = await gateway<{ slices: Slice[] }>(sign, "GET", `/v1/owners/${owner}/slices`);
-      setSlices(slices.sort((a, b) => a.title.localeCompare(b.title)));
+      setSlices(byTitle(slices));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -69,14 +70,23 @@ export function SlicesPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
               </TableHeader>
               <TableBody>
                 {slices.map((s) => (
-                  <SliceRow key={s.id} slice={s} onSave={(update) => gateway(sign, "PATCH", `/v1/slices/${s.id}`, update).then(load)} />
+                  <SliceRow key={s.id} slice={s} onSave={async (update) => {
+                      // The Gateway returns the updated Slice: no second signed read (and wallet prompt) needed.
+                      const updated = await gateway<Slice>(sign, "PATCH", `/v1/slices/${s.id}`, update);
+                      setSlices((all) => all && all.map((x) => (x.id === updated.id ? updated : x)));
+                    }} />
                 ))}
               </TableBody>
             </Table>
           )}
         </CardContent>
       </Card>
-      <PasteForm onSubmit={(body) => gateway(sign, "POST", `/v1/owners/${owner}/slices`, body).then(load)} />
+      <PasteForm
+        onSubmit={async (body) => {
+          const { slice } = await gateway<{ slice: Slice }>(sign, "POST", `/v1/owners/${owner}/slices`, body);
+          setSlices((all) => byTitle([...(all ?? []), slice]));
+        }}
+      />
     </div>
   );
 }

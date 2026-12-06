@@ -13,9 +13,9 @@ import type { RosterOp, RosterState } from "./roster";
 
 const chain = addEnsContracts(sepolia);
 const rpc = http(import.meta.env.VITE_SEPOLIA_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com");
-export const publicClient = createPublicClient({ chain, transport: rpc });
+const publicClient = createPublicClient({ chain, transport: rpc, batch: { multicall: true } });
 
-/** Roles the Owner keeps on each Member name it creates. */
+/** Roles the Owner keeps on each Member name it creates: like chain's NAME_ROLES minus subregistry roles, since a Member name has no children. */
 const MEMBER_NAME_ROLES = R.ROLE_SET_RESOLVER | R.ROLE_SET_RESOLVER_ADMIN | R.ROLE_RENEW | R.ROLE_CAN_TRANSFER_ADMIN;
 
 declare global {
@@ -82,13 +82,13 @@ async function texts(name: string, keys: string[]): Promise<Record<string, strin
 export async function ownerContracts(ownerName: string) {
   const [ownerLabel, rootLabel] = ownerName.split(".");
   const rootRegistry = await getNameRegistryAddress(publicClient, { registryAddress: getChainContractAddress({ chain, contract: "ensRegistry" }), label: rootLabel });
-  const [registry, resolver] = await Promise.all([
+  const [registry, resolver, expiry] = await Promise.all([
     getNameRegistryAddress(publicClient, { registryAddress: rootRegistry, label: ownerLabel }),
     getResolver(publicClient, { name: ownerName }),
+    // getExpiry reads the first label from the registry it is given (default: the .eth registry), so name the root's.
+    getExpiry(publicClient, { name: ownerName, registryAddress: rootRegistry }),
   ]);
   if (isAddressEqual(registry, zeroAddress) || !resolver) throw new Error(`${ownerName} has no resolver or registry; it needs onboarding`);
-  // getExpiry reads the first label from the registry it is given (default: the .eth registry), so name the root's.
-  const expiry = await getExpiry(publicClient, { name: ownerName, registryAddress: rootRegistry });
   return { registry, resolver, expiry };
 }
 

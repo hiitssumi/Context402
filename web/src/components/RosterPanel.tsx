@@ -41,14 +41,17 @@ export function RosterPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
   const [progress, setProgress] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
+  /** Re-reads what ENS holds; `resetForm` also throws away the editor's changes. */
+  const load = useCallback(async (resetForm = true) => {
     setError(null);
     try {
       const { rolesProblem, ...state } = await readRoster(owner);
       setPublished(state);
       setRolesProblem(rolesProblem);
-      setRoles(toRows(state));
-      setMembers(state.members);
+      if (resetForm) {
+        setRoles(toRows(state));
+        setMembers(state.members);
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -77,11 +80,8 @@ export function RosterPanel({ wallet, owner }: { wallet: OwnerWallet; owner: str
       await load();
     } catch (e) {
       setError((e as Error).message);
-      // Some writes may have landed: re-read ENS so a retry plans only what is still missing.
-      const keep = { roles, members };
-      await load();
-      setRoles(keep.roles);
-      setMembers(keep.members);
+      // Some writes may have landed: re-read ENS, keeping the edits, so a retry plans only what is still missing.
+      await load(false);
     } finally {
       setSaving(false);
     }
