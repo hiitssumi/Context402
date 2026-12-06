@@ -122,3 +122,14 @@ Seam: Gateway public API (supertest + fakes). No Go change (Slice `sourceUrl` ex
 - Review fixes: streamed 10MB cap (no content-length needed), native Doc via drive.google.com link falls back to export, virus-scan page → own message, octet-stream → type from extension, `/document/u/0/d/` links, canonical sourceUrl, `content-disposition` package for file names, bodies cancelled on every path.
 - Live: real Google answers for missing/private files and Docs are reported as "not shared". Not live-tested with a public file (no known public link here).
 - Skipped: export-first order for Drive links (uploaded files are the common case), charset-aware decoding (UTF-8 assumed).
+
+## #3 ENS root and demo Owner on Sepolia (branch `ticket/3-ens-root-demo-owner`)
+
+Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this session, so ensjs 5.4.0's own docs and types were used instead (user OK'd, 2026-12-06).
+
+- [x] ADR-0009: ENSv2 layout (one shared PermissionedResolver, a UserRegistry per name that has children, demo Owner held by the builders' wallet)
+- [ ] `chain/` package: config (`ENS_ROOT` is the only name in config), demo Owner data labelled as demo
+- [ ] Tests first: record planner (root / Owner / Member text records, Roles JSON + Roster checks) and read-back (members found from `context402-members`, problems reported) with a fake reader
+- [ ] Publish script (ensjs v2): deploy resolver + subregistries, commit → wait 60s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
+- [ ] Run on Sepolia — **blocked until the wallet `0x19d5…eDf` holds Sepolia ETH and ~8 USDC (ENS Sepolia USDC `0x240b…14aa`)**
+- [ ] Read-back from Sepolia, proof in PR, code-review, simplify, merge, close #3
