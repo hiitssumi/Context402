@@ -14,6 +14,7 @@ Status: accepted (2026-12-06)
 - Refund = cap − charged, sent by the Gateway account with memo `Context402 Refund <quoteId>`. Under 0.001 ℏ it is skipped (`{amount, skipped: "below 0.001 ℏ"}`); a failed transfer is logged and stated (`{amount, to, failed: true}`), never retried silently. The Gateway pays the Refund's network fee (~0.002 ℏ on testnet).
 - The Receipt lists every Step (type, cost; a Chunk fetch also the Slices its Chunks came from), price (the cap), charged, the Refund (with its tx) and `partial`. Response field names follow the rest of the API (`txId`, not the plan's `tx`).
 - `/v1/chunks` and `/v1/query` share one x402 helper (`payment.ts`); the Access Check (`check`) runs before any quote on both.
+- `POST /v1/inference` (Direct Inference API, #11) runs the same loop, quote, Refund, payout, quota and Receipt rules over a conversation the caller brings: `messages` of 1–20 user/assistant turns (≤ 4,000 characters), ending with a user turn. No system turns: the Gateway's instructions stay in charge. The Receipt's `query` is the last user turn.
 
 ## Consequences
 

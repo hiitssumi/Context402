@@ -220,3 +220,11 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - All 3 ACs met; live on test root (quota 1 → 200 then 403 + HCS rejection, restored to 20).
 - Tests: 146 Gateway (7 quota).
 - Review/simplify: GLOSSARY Query Quota now says per Member per UTC day, paid only; quota as numeric string accepted, other invalid values warned; `countPaid` as plain if; key built once. Skipped: separate quota rejection ordering vs Slice check (quota reason wins), `{day, used}` object refactor.
+
+## #11 Direct Inference API (branch `ticket/11-direct-inference`, stacked on #10)
+
+- [x] Seam tests first: quote = maxSteps × 0.05 ℏ; caller conversation sent after the Gateway system prompt; metered + Refund + Receipt (query = last user turn); readable Slices only; 400 for bad conversations (no system turns); Access Check first
+- [x] `POST /v1/inference` + `/v1/query` share one `orchestrated()` handler; orchestrate takes a conversation
+- [x] Fake inference records message snapshots (was a live reference)
+- [x] Live: smoke step 2b (real model over a 3-turn conversation, Refund, Receipt)
+- [ ] code-review, simplify, PR after #31
