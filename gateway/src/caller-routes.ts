@@ -3,7 +3,7 @@ import type { ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapter
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
-import { x402Payments, type Payout, type Refund } from "./payment.js";
+import { x402Payments, type Transfer } from "./payment.js";
 import { qualifyingCheck } from "./qualifying.js";
 import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
@@ -22,7 +22,7 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   const router = Router();
   const roster = rosterCache(deps.ens, now);
   const { paid, refund: sendRefund, payout: sendPayout } = x402Payments(deps, now);
-  const isQualifying = qualifyingCheck(deps.mirrorNode, opts.builderAccounts, opts.gatewayAccount, now);
+  const isQualifying = qualifyingCheck(deps.mirrorNode, opts.builderAccounts, opts.gatewayAccount);
 
   /** The Owner's Slices this caller may read, and the caller's Role. */
   async function access(owner: string, account: string | null) {
@@ -140,9 +140,9 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
       hits: ChunkHit[];
       slices: Map<string, Slice>;
       settlementTx: string;
-      refund?: Refund | null;
+      refund?: Transfer | null;
       partial?: boolean;
-      payout: Payout | null;
+      payout: Transfer | null;
       qualifying: boolean;
     },
   ) {

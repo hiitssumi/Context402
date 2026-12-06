@@ -23,8 +23,8 @@ const upstream =
 /** Refunds smaller than this cost more in fees than they return (0.001 ℏ). */
 const MIN_REFUND: Tinybars = 100_000n;
 
-export type Refund = { amount: string; txId: string } | { amount: string; skipped: string } | { amount: string; failed: true };
-export type Payout = { amount: string; to: HederaAccountId; txId: string } | { amount: string; skipped: string } | { amount: string; to: HederaAccountId; failed: true };
+/** A Refund or Owner payout: sent (with its tx), skipped (with why), or failed. Never a fake success. */
+export type Transfer = { amount: string; skipped: string } | { amount: string; to: HederaAccountId; txId: string } | { amount: string; to: HederaAccountId; failed: true };
 
 export function x402Payments(deps: Pick<Deps, "facilitator" | "hedera">, now: () => number) {
   const quotes = quoteBook(now);
@@ -72,30 +72,28 @@ export function x402Payments(deps: Pick<Deps, "facilitator" | "hedera">, now: ()
     return { quote, settlementTx: settled.txId, result };
   }
 
-  /** Returns cap − charged to the payer on-chain, unless it is under 0.001 ℏ. A failed transfer is logged and stated. */
-  async function refund(quote: Quote, charged: Tinybars): Promise<Refund> {
-    const amount = quote.amount - charged;
-    if (amount < MIN_REFUND) return { amount: String(amount), skipped: "below 0.001 ℏ" };
+  /** Sends HBAR from the Gateway account; a failure is logged (with what to check before resending) and returned. */
+  async function send(to: HederaAccountId, amount: Tinybars, memo: string): Promise<Transfer> {
     try {
-      const { txId } = await deps.hedera.transfer(quote.account, amount, `Context402 Refund ${quote.id}`);
-      return { amount: String(amount), txId };
+      const { txId } = await deps.hedera.transfer(to, amount, memo);
+      return { amount: String(amount), to, txId };
     } catch (err) {
-      console.error(`Refund of ${amount} tinybars to ${quote.account} for quote ${quote.id} failed (check the mirror node before resending):`, err);
-      return { amount: String(amount), failed: true };
+      console.error(`"${memo}" (${amount} tinybars to ${to}) failed; check the mirror node for that memo before resending:`, err);
+      return { amount: String(amount), to, failed: true };
     }
   }
 
-  /** Pays the Owner 50% of charged (ADR-0013). A missing payout account or failed transfer is stated, never hidden. */
-  async function payout(quote: Quote, to: HederaAccountId | null, charged: Tinybars): Promise<Payout> {
-    const amount = String(charged / 2n);
-    if (!to) return { amount, skipped: "Owner has no payout account" };
-    try {
-      const { txId } = await deps.hedera.transfer(to, charged / 2n, `Context402 payout ${quote.id}`);
-      return { amount, to, txId };
-    } catch (err) {
-      console.error(`Owner payout of ${amount} tinybars to ${to} for quote ${quote.id} failed:`, err);
-      return { amount, to, failed: true };
-    }
+  /** Returns cap − charged to the payer on-chain, unless it is under 0.001 ℏ (ADR-0012). */
+  function refund(quote: Quote, charged: Tinybars): Promise<Transfer> | Transfer {
+    const amount = quote.amount - charged;
+    if (amount < MIN_REFUND) return { amount: String(amount), skipped: "below 0.001 ℏ" };
+    return send(quote.account, amount, `Context402 Refund ${quote.id}`);
+  }
+
+  /** Pays the Owner 50% of charged (ADR-0013), unless it has no payout account. */
+  function payout(quote: Quote, to: HederaAccountId | null, charged: Tinybars): Promise<Transfer> | Transfer {
+    if (!to) return { amount: String(charged / 2n), skipped: "Owner has no payout account" };
+    return send(to, charged / 2n, `Context402 payout ${quote.id}`);
   }
 
   return { paid, refund, payout };
