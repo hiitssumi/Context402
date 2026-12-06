@@ -1,7 +1,8 @@
 import { Router, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
-import type { Deps, NewSlice, SliceUpdate } from "./adapters/types.js";
+import type { Deps, NewSlice, SliceSource, SliceUpdate } from "./adapters/types.js";
+import { extractPdfText } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
 
 /** Owner routes: signed by the Owner wallet that holds the ENS name (ADR-0004). */
@@ -17,7 +18,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     return false;
   }
 
-  // Paste import: text or markdown becomes a Slice.
+  // Paste or PDF import: `text` (text/markdown) or `pdf` (base64) becomes a Slice.
   router.post("/v1/owners/:ens/slices", signed, async (req, res) => {
     let ens: string;
     try {
@@ -31,18 +32,23 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     const errors = [
       ...validateUpdate(body),
       ...(nonEmptyString(body.title) ? [] : ["title required"]),
-      ...(nonEmptyString(body.text) ? [] : ["text required"]),
+      ...((body.text === undefined) !== (body.pdf === undefined) ? [] : ["send exactly one of text or pdf"]),
+      ...(body.text === undefined || nonEmptyString(body.text) ? [] : ["text must be a non-empty string"]),
+      ...(body.pdf === undefined || nonEmptyString(body.pdf) ? [] : ["pdf must be a non-empty string"]),
       ...(body.demo === undefined || typeof body.demo === "boolean" ? [] : ["demo must be boolean"]),
     ];
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
+    const source: SliceSource = body.pdf === undefined ? "paste" : "pdf";
+    const text: string = source === "pdf" ? await extractPdfText(body.pdf) : body.text;
+
     const slice: NewSlice = {
       owner: ens,
       title: body.title.trim(),
-      text: body.text,
+      text,
       tags: body.tags ?? [],
       visibility: body.visibility ?? "private",
-      source: "paste",
+      source,
       sourceUpdatedAt: body.sourceUpdatedAt ?? null,
       demo: body.demo ?? false,
     };

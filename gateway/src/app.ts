@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { InternalHttpError } from "./adapters/internal-http.js";
+import { ImportError } from "./import-error.js";
 import type { Deps } from "./adapters/types.js";
 import { ownerRoutes } from "./owner-routes.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -9,11 +10,13 @@ export interface AppOptions {
   now?: () => number;
 }
 
+const BODY_LIMIT = "5mb";
+
 export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   const app = express();
   app.use(
     express.json({
-      limit: "5mb",
+      limit: BODY_LIMIT,
       verify: (req, _res, buf) => {
         (req as RawBodyRequest).rawBody = buf;
       },
@@ -34,6 +37,10 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   // Pass through Go-service statuses the caller should see: bad input (400) and
   // an unavailable upstream provider (502). Anything else is our 500.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if ((err as { type?: string }).type === "entity.too.large") {
+      return void res.status(413).json({ error: `request body too large (limit ${BODY_LIMIT})` });
+    }
+    if (err instanceof ImportError) return void res.status(400).json({ error: err.message });
     if (err instanceof InternalHttpError && (err.status === 400 || err.status === 502)) {
       return void res.status(err.status).json({ error: err.detail });
     }

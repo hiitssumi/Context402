@@ -6,3 +6,4 @@
 - EVM sig auth: take the claimed address in a header and `verifyMessage`; pure recovery turns tampering into a 403 "stranger" instead of 401.
 - Gateway must map Go-service 400s to 400 (else validation drift = 500s).
 - Read provider terms before wiring a subscription API into a product backend; when terms block it, ask the provider (user did: OpenCode approved Go for this backend, 2026-12-06). Go chat needs a real per-Query `x-opencode-session`.
+- pdfjs (unpdf) detaches the ArrayBuffer it is given and rejects Buffer: pass `new Uint8Array(buf)` (a copy), never a view on a pooled Node Buffer.

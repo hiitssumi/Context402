@@ -37,6 +37,8 @@ export interface ChunkHit {
 }
 
 export type Visibility = "private" | "published";
+/** How a Slice was imported. */
+export type SliceSource = "paste" | "pdf";
 
 /** One unit of an Owner's context. */
 export interface Slice {
@@ -45,7 +47,7 @@ export interface Slice {
   title: string;
   tags: string[];
   visibility: Visibility;
-  source: string;
+  source: SliceSource;
   sourceUpdatedAt: string | null; // RFC 3339, as asserted by the Owner
   demo: boolean;
 }
