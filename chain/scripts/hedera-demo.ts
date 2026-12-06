@@ -1,4 +1,4 @@
-// Creates the demo Hedera testnet accounts (employee + intern Budget Wallets, Owner payout) and the
+// Creates the demo Hedera testnet accounts (employee + intern Budget Wallets, Owner payout, an Outside Agent) and the
 // HCS topic for Receipts + rejections, paid by the operator. Writes .env.demo (gitignored), which
 // `npm run publish:sepolia` also reads, so the demo Member names carry these accounts. Runs once.
 import { existsSync, writeFileSync } from "node:fs";
@@ -24,6 +24,7 @@ async function account(name: string, keyType: "ED25519" | "ECDSA", hbar: number)
 const employee = await account("employee", "ED25519", 20);
 const intern = await account("intern", "ECDSA", 5);
 const payout = await account("payout", "ECDSA", 1);
+const outsider = await account("outsider", "ECDSA", 5); // not on the Roster: an Outside Agent
 const topicTx = await new TopicCreateTransaction().setTopicMemo("Context402 Receipts + rejections (testnet)").setSubmitKey(key.publicKey).execute(client);
 const topic = (await topicTx.getReceipt(client)).topicId!.toString();
 console.log(`HCS topic: ${topic}  https://hashscan.io/testnet/topic/${topic}`);
@@ -33,6 +34,7 @@ writeFileSync(".env.demo", [
   `DEMO_EMPLOYEE_ACCOUNT=${employee.id}`, `DEMO_EMPLOYEE_KEY=${employee.key}`,
   `DEMO_INTERN_ACCOUNT=${intern.id}`, `DEMO_INTERN_KEY=${intern.key}`,
   `DEMO_PAYOUT_ACCOUNT=${payout.id}`, `DEMO_PAYOUT_KEY=${payout.key}`,
+  `DEMO_OUTSIDER_ACCOUNT=${outsider.id}`, `DEMO_OUTSIDER_KEY=${outsider.key}`,
   `HCS_TOPIC_ID=${topic}`, "",
 ].join("\n"), { mode: 0o600 });
 console.log("wrote .env.demo");

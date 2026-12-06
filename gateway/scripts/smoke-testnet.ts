@@ -4,6 +4,7 @@
 //   1. employee: signed Chunk query → 402 Capped Quote → pays over x402 → Chunks + Receipt, both checked on the mirror node
 //   2. employee: orchestrated query → 402 → pays → answer + Steps + Refund + Receipt, checked on the mirror node
 //   3. intern: asks for a Slice its Role can't read → 403 + HCS rejection, never a 402
+//   4. outsider (not on the Roster): pays for a Published Slice query → Owner payout of 50%, checked on the mirror node
 // Env: SEPOLIA_RPC_URL, DEMO_EMPLOYEE_ACCOUNT/KEY, DEMO_INTERN_ACCOUNT/KEY (chain/.env.demo), optional GATEWAY_URL, MIRROR_NODE_URL.
 import { PrivateKey as SigningKey } from "@hashgraph/sdk";
 import { PrivateKey } from "@hiero-ledger/sdk";
@@ -30,6 +31,7 @@ interface Caller {
 }
 const employee: Caller = { name: "employee", account: env("DEMO_EMPLOYEE_ACCOUNT"), key: env("DEMO_EMPLOYEE_KEY") };
 const intern: Caller = { name: "intern", account: env("DEMO_INTERN_ACCOUNT"), key: env("DEMO_INTERN_KEY") };
+const outsider: Caller = { name: "outsider", account: env("DEMO_OUTSIDER_ACCOUNT"), key: env("DEMO_OUTSIDER_KEY") };
 
 function check(ok: unknown, what: string): asserts ok {
   if (!ok) throw new Error(`FAIL: ${what}`);
@@ -56,9 +58,9 @@ async function call(who: Caller, method: "GET" | "POST", path: string, body?: un
 }
 const catalog = async (who: Caller) => (await (await call(who, "GET", `/v1/owners/${owner}/catalog`)).json()) as { role: string; slices: { id: string; title: string }[] };
 
-/** Polls the mirror node until it has the transaction (it lags consensus by a few seconds). */
+/** Polls the mirror node until it has the transaction (it lags consensus by seconds, on bad days minutes). */
 async function mirrorTx(txId: string) {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 120; i++) {
     const res = await fetch(`${MIRROR}/transactions/${txId}`);
     if (res.ok) return ((await res.json()) as { transactions: { name: string; result: string }[] }).transactions[0];
     await new Promise((r) => setTimeout(r, 1500));
@@ -66,21 +68,24 @@ async function mirrorTx(txId: string) {
   return null;
 }
 
-const client = new x402HTTPClient(
-  new x402Client()
-    .setSpendControls({ allowedAssets: [{ network: "hedera:testnet", asset: "0.0.0" }] })
-    .register("hedera:*", new ExactHederaScheme(createClientHederaSigner(employee.account, PrivateKey.fromStringDer(employee.key)))),
-);
+/** An x402 client paying from the caller's own account (its Budget Wallet). */
+const x402For = (who: Caller) =>
+  new x402HTTPClient(
+    new x402Client()
+      .setSpendControls({ allowedAssets: [{ network: "hedera:testnet", asset: "0.0.0" }] })
+      .register("hedera:*", new ExactHederaScheme(createClientHederaSigner(who.account, PrivateKey.fromStringDer(who.key)))),
+  );
 
-/** Employee: unpaid request → 402 → pays the Capped Quote → the paid response. */
-async function payFor<T>(path: string, body: unknown): Promise<T> {
-  const first = await call(employee, "POST", path, body);
+/** Unpaid request → 402 → pays the Capped Quote from `who` → the paid response. */
+async function payFor<T>(path: string, body: unknown, who: Caller = employee): Promise<T> {
+  const client = x402For(who);
+  const first = await call(who, "POST", path, body);
   check(first.status === 402, `${path} unpaid → 402 (got ${first.status})`);
   const required = client.getPaymentRequiredResponse((n) => first.headers.get(n), await first.json());
   const accepted = required.accepts[0];
   check(accepted.asset === "0.0.0" && accepted.maxTimeoutSeconds === 120, `Capped Quote ${accepted.amount} tinybars to ${accepted.payTo}, valid 120s`);
   const payment = await client.createPaymentPayload(required);
-  const paid = await call(employee, "POST", path, body, client.encodePaymentSignatureHeader(payment) as Record<string, string>);
+  const paid = await call(who, "POST", path, body, client.encodePaymentSignatureHeader(payment) as Record<string, string>);
   const result = (await paid.json()) as T & { error?: string };
   check(paid.status === 200, `${path} paid → 200 (got ${paid.status} ${result.error ?? ""})`);
   return result;
@@ -88,7 +93,8 @@ async function payFor<T>(path: string, body: unknown): Promise<T> {
 
 interface Paid {
   settlement: { txId: string; hashscanUrl: string };
-  receipt: { txId: string; hashscanUrl: string } | null;
+  receipt: { topicId: string; sequence: number; txId: string; hashscanUrl: string } | null;
+  payout: { amount: string; to?: string; txId?: string; hashscanUrl?: string; skipped?: string } | null;
 }
 async function checkOnLedger(result: Paid) {
   const settleTx = await mirrorTx(result.settlement.txId);
@@ -133,5 +139,18 @@ check(denied.status === 403 && !denied.headers.get("payment-required"), `→ 403
 check(rejection.rejection, "rejection written");
 const rejectTx = await mirrorTx(rejection.rejection.txId);
 check(rejectTx?.result === "SUCCESS", `rejection on HCS: ${rejection.rejection.hashscanUrl}`);
+
+// 4. An Outside Agent buys Chunks of a Published Slice: the Owner is paid 50%.
+console.log("outsider: Published Slice query");
+const outCatalog = await catalog(outsider);
+check(outCatalog.role === null && outCatalog.slices.length > 0, `Outside Agent sees ${outCatalog.slices.length} Published Slice(s): ${outCatalog.slices.map((s) => s.title).join(", ")}`);
+const bought = await payFor<Paid & { chunks: unknown[] }>("/v1/chunks", { owner, query: process.env.SMOKE_PUBLISHED_QUERY ?? "pricing", k: 3, sliceIds: outCatalog.slices.map((s) => s.id) }, outsider);
+check(bought.payout?.txId, `Owner payout ${bought.payout?.amount} tinybars to ${bought.payout?.to} ${bought.payout?.skipped ?? ""}`);
+const payoutTx = await mirrorTx(bought.payout.txId);
+check(payoutTx?.name === "CRYPTOTRANSFER" && payoutTx.result === "SUCCESS", `payout on mirror node: ${bought.payout.hashscanUrl}`);
+await checkOnLedger(bought);
+const onHcs = (await (await fetch(`${MIRROR}/topics/${bought.receipt!.topicId}/messages/${bought.receipt!.sequence}`)).json()) as { message: string };
+const posted = JSON.parse(Buffer.from(onHcs.message, "base64").toString()) as { payout: { txId: string }; qualifying: boolean };
+check(posted.payout.txId === bought.payout.txId, `Receipt on HCS records the payout; qualifying: ${posted.qualifying}`);
 
 console.log("smoke OK");

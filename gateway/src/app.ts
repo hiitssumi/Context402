@@ -10,11 +10,15 @@ import type { RawBodyRequest } from "./signing.js";
 export interface AppOptions {
   /** Clock in ms; injectable for signature-skew tests. */
   now?: () => number;
+  /** Accounts the builders control: payers funded by them are non-qualifying (ADR-0013). */
+  builderAccounts?: string[];
+  /** The Gateway's own account (receives payments, sends Refunds and payouts). */
+  gatewayAccount?: string;
 }
 
 const BODY_LIMIT = "5mb";
 
-export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
+export function createApp(deps: Deps, { now = Date.now, builderAccounts = [], gatewayAccount }: AppOptions = {}) {
   const app = express();
   app.use(
     express.json({
@@ -35,7 +39,7 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   });
 
   app.use(ownerRoutes(deps, now));
-  app.use(callerRoutes(deps, now));
+  app.use(callerRoutes(deps, now, { builderAccounts, gatewayAccount: gatewayAccount ?? null }));
 
   // Pass through Go-service statuses the caller should see: bad input (400) and
   // an unavailable upstream provider (502); ENS / mirror node down is 502. Anything else is our 500.

@@ -14,3 +14,5 @@
 - HashScan has no per-HCS-message page: link `/testnet/transaction/<account>-<sec>-<nanos9>` (mirror-format tx id).
 - x402 2.x: `@x402/core/http` `encode*Header` return a string (set it under `PAYMENT-*` yourself); the client's `x402HTTPClient.encodePaymentSignatureHeader` returns a headers object. HBAR price must be `{asset:"0.0.0", amount:<tinybars>}` (money strings reject 0.0.0).
 - A per-request replay guard must let the x402 paid retry through: it repeats the signed request, often in the same second.
+- Hedera testnet mirror node can lag consensus by minutes: poll mirror-node checks for minutes, not seconds; `order=asc` listings without a timestamp may come back empty (use `order=desc`).
+- Never send Refunds/payouts from the account that funds test/builder accounts: "received HBAR from a builder" would taint every refunded payer.

@@ -76,8 +76,15 @@ export class FakeHederaWriter implements HederaWriter {
 export class FakeMirrorNode implements MirrorNode {
   keys = new Map<HederaAccountId, { type: "ED25519" | "ECDSA_SECP256K1"; key: string }>();
 
+  /** Account → accounts that ever sent it HBAR. */
+  fundedBy = new Map<HederaAccountId, HederaAccountId[]>();
+
   async getAccountKey(account: HederaAccountId) {
     return this.keys.get(account) ?? null;
+  }
+
+  async receivedHbarFrom(account: HederaAccountId, senders: ReadonlySet<HederaAccountId>) {
+    return (this.fundedBy.get(account) ?? []).some((s) => senders.has(s));
   }
 }
 

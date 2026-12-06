@@ -107,8 +107,8 @@ describe("POST /v1/query: paid", () => {
     };
     const { res } = await w.quoteAndPay(employee, PATH, ask());
     expect(res.status).toBe(200);
-    expect(res.body.refund).toEqual({ amount: String(9 * INFERENCE), failed: true });
-    expect(JSON.parse(w.deps.hedera.messages[0]).refund).toEqual({ amount: String(9 * INFERENCE), failed: true });
+    expect(res.body.refund).toEqual({ amount: String(9 * INFERENCE), to: employee.id, failed: true });
+    expect(JSON.parse(w.deps.hedera.messages[0]).refund).toEqual({ amount: String(9 * INFERENCE), to: employee.id, failed: true });
   });
 
   it("settles nothing when the Inference service fails", async () => {
@@ -122,7 +122,8 @@ describe("POST /v1/query: paid", () => {
   });
 
   it("runs the Access Check before quoting", async () => {
-    w.deps.ens.set(OWNER, "context402-roles", "{}"); // nobody has a Role; no Published Slices
+    w.deps.ens.set(OWNER, "context402-roles", "{}"); // nobody has a Role…
+    w.deps.chunkService.slices.delete(w.pricing.id); // …and nothing is Published
     const res = await w.call(employee, PATH, ask());
     expect(res.status).toBe(403);
     expect(res.headers["payment-required"]).toBeUndefined();

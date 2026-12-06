@@ -61,6 +61,8 @@ describe("POST /v1/chunks: paid", () => {
       charged: CHUNK_FETCH,
       refund: null,
       partial: false,
+      payout: null, // a Private Slice query
+      qualifying: true,
       freshness: { note: "as asserted by Owner", slices: [{ sliceId: w.handbook.id, sourceUpdatedAt: "2026-11-01T00:00:00Z" }] },
       settlementTx: "0.0.7162784-1700000000-000000001",
       at: new Date(T0 * 1000).toISOString(),

@@ -3,7 +3,8 @@ import type { ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapter
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
-import { x402Payments, type Refund } from "./payment.js";
+import { x402Payments, type Transfer } from "./payment.js";
+import { qualifyingCheck } from "./qualifying.js";
 import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -17,28 +18,29 @@ const FRESHNESS_NOTE = "as asserted by Owner";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Caller (agent) routes: signed with the caller's Hedera key (ADR-0010), paid over x402 (ADR-0011). */
-export function callerRoutes(deps: Deps, now: () => number) {
+export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccounts: HederaAccountId[]; gatewayAccount: HederaAccountId | null }) {
   const router = Router();
   const roster = rosterCache(deps.ens, now);
-  const { paid, refund: sendRefund } = x402Payments(deps, now);
+  const { paid, refund: sendRefund, payout: sendPayout } = x402Payments(deps, now);
+  const isQualifying = qualifyingCheck(deps.mirrorNode, opts.builderAccounts, opts.gatewayAccount);
 
   /** The Owner's Slices this caller may read, and the caller's Role. */
   async function access(owner: string, account: string | null) {
     const [r, slices] = await Promise.all([roster(owner), deps.chunkService.listSlices(owner)]);
     const role = roleOf(r, account);
-    return { role, readable: slices.filter((s) => canRead(s, role)) };
+    return { role, readable: slices.filter((s) => canRead(s, role)), payout: r.payout };
   }
 
   /** Access Check for `requested` Slices (default: all readable). Sends the 403 + HCS rejection itself; null then. */
   async function check(res: Response, owner: string, account: HederaAccountId, requested?: string[]) {
-    const { role, readable } = await access(owner, account);
+    const { role, readable, payout } = await access(owner, account);
     const readableIds = new Set(readable.map((s) => s.id));
     const sliceIds = requested ?? [...readableIds];
     if (sliceIds.length > 0 && sliceIds.every((id) => readableIds.has(id))) {
       const slices = new Map(readable.map((s) => [s.id, s]));
       /** A Chunk search over the allowed Slices; hits outside them (never expected) are dropped before any charge. */
       const search = async (query: string, k: number) => (await deps.chunkService.search(sliceIds, query, k)).filter((h) => slices.has(h.sliceId));
-      return { slices, search };
+      return { slices, search, payout, outsideAgent: role === null };
     }
     const reason = sliceIds.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
     await reject(res, { owner, account, role, sliceIds: requested ?? [], reason });
@@ -68,11 +70,13 @@ export function callerRoutes(deps: Deps, now: () => number) {
     if (!done) return;
     const hits = done.result;
     const steps: Step[] = [chunkFetchStep(hits)];
-    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.query, steps, charged: done.quote.amount, hits, slices: allowed.slices, settlementTx: done.settlementTx });
+    const share = await ownerShare(done.quote, done.quote.amount, hits, allowed);
+    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.query, steps, charged: done.quote.amount, hits, slices: allowed.slices, settlementTx: done.settlementTx, ...share });
     res.json({
       chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
       charged: String(done.quote.amount),
       settlement: { txId: done.settlementTx, hashscanUrl: hashscan(done.settlementTx) },
+      payout: withLink(share.payout),
       receipt,
     });
   });
@@ -98,7 +102,8 @@ export function callerRoutes(deps: Deps, now: () => number) {
     if (!done) return;
     const { answer, partial, steps, charged, hits } = done.result;
     const refund = partial ? null : await sendRefund(done.quote, charged);
-    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.question, steps, charged, hits, slices: allowed.slices, settlementTx: done.settlementTx, refund, partial });
+    const share = await ownerShare(done.quote, charged, hits, allowed);
+    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.question, steps, charged, hits, slices: allowed.slices, settlementTx: done.settlementTx, refund, partial, ...share });
     res.json({
       answer,
       partial,
@@ -107,16 +112,39 @@ export function callerRoutes(deps: Deps, now: () => number) {
       chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
       steps,
       charged: String(charged),
-      refund: refund && "txId" in refund ? { ...refund, hashscanUrl: hashscan(refund.txId) } : refund,
+      refund: withLink(refund),
       settlement: { txId: done.settlementTx, hashscanUrl: hashscan(done.settlementTx) },
+      payout: withLink(share.payout),
       receipt,
     });
   });
 
+  /**
+   * The Owner's 50% when an Outside Agent's query read a Published Slice (Members pay from the Owner's
+   * own Budget Wallets, so their queries pay out nothing), and whether the payment is Qualifying Revenue (ADR-0013).
+   */
+  async function ownerShare(quote: Quote, charged: Tinybars, hits: ChunkHit[], allowed: { slices: Map<string, Slice>; payout: HederaAccountId | null; outsideAgent: boolean }) {
+    const paysOwner = allowed.outsideAgent && hits.some((h) => allowed.slices.get(h.sliceId)?.visibility === "published");
+    const [payout, qualifying] = await Promise.all([paysOwner ? sendPayout(quote, allowed.payout, charged) : null, isQualifying(quote.account)]);
+    return { payout, qualifying };
+  }
+
   /** The public Receipt on HCS; null (logged) if HCS is down: the caller has paid, so the result still goes out. */
   function writeReceipt(
     quote: Quote,
-    r: { owner: string; query: string; steps: Step[]; charged: Tinybars; hits: ChunkHit[]; slices: Map<string, Slice>; settlementTx: string; refund?: Refund | null; partial?: boolean },
+    r: {
+      owner: string;
+      query: string;
+      steps: Step[];
+      charged: Tinybars;
+      hits: ChunkHit[];
+      slices: Map<string, Slice>;
+      settlementTx: string;
+      refund?: Transfer | null;
+      partial?: boolean;
+      payout: Transfer | null;
+      qualifying: boolean;
+    },
   ) {
     const citedIds = [...new Set(r.hits.map((h) => h.sliceId))];
     const message = JSON.stringify({
@@ -130,6 +158,8 @@ export function callerRoutes(deps: Deps, now: () => number) {
       charged: String(r.charged),
       refund: r.refund ?? null,
       partial: r.partial ?? false,
+      payout: r.payout,
+      qualifying: r.qualifying,
       freshness: { note: FRESHNESS_NOTE, slices: citedIds.map((id) => ({ sliceId: id, sourceUpdatedAt: r.slices.get(id)!.sourceUpdatedAt })) },
       settlementTx: r.settlementTx,
       at: new Date(now()).toISOString(),
@@ -188,4 +218,6 @@ function parseQueryRequest(req: Request) {
   return { owner: base.owner, question: base.text, maxSteps: maxSteps as number };
 }
 
+/** Adds the HashScan link to a Refund or payout that has a transaction. */
+const withLink = <T extends object>(x: T | null) => (x && "txId" in x ? { ...x, hashscanUrl: hashscan(x.txId as string) } : x);
 const citation = (s: Slice) => ({ sliceId: s.id, title: s.title, sourceUrl: s.sourceUrl, sourceUpdatedAt: s.sourceUpdatedAt });

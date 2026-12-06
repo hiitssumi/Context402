@@ -29,4 +29,5 @@ const deps: Deps = {
 };
 
 const port = Number(process.env.PORT ?? 8080);
-createApp(deps).listen(port, () => console.log(`gateway listening on :${port}`));
+const builderAccounts = (process.env.BUILDER_ACCOUNTS ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+createApp(deps, { builderAccounts, gatewayAccount: env("GATEWAY_ACCOUNT_ID") }).listen(port, () => console.log(`gateway listening on :${port}`));
