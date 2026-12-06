@@ -22,7 +22,11 @@ func main() {
 	if err := migrations.Apply(ctx, pool); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	if err := serve.Run(ctx, "chunk", "8081", chunk.NewHandler(pool, serve.Env("INTERNAL_SECRET"))); err != nil {
+	embedder, err := chunk.NewEmbedder(serve.Env("EMBEDDINGS_PROVIDER"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := serve.Run(ctx, "chunk", "8081", chunk.NewHandler(pool, serve.Env("INTERNAL_SECRET"), embedder)); err != nil {
 		log.Fatal(err)
 	}
 }

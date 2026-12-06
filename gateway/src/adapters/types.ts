@@ -22,9 +22,11 @@ export interface MirrorNode {
   getAccountKey(account: HederaAccountId): Promise<{ type: "ED25519" | "ECDSA_SECP256K1"; key: string } | null>;
 }
 
-/** ENS text-record reads (Sepolia). */
+/** ENS reads (Sepolia). */
 export interface EnsResolver {
   getText(name: string, key: string): Promise<string | null>;
+  /** Current owner (Owner wallet) of the name, or null if unregistered. */
+  getOwnerAddress(name: string): Promise<`0x${string}` | null>;
 }
 
 export interface ChunkHit {
@@ -34,10 +36,29 @@ export interface ChunkHit {
   score: number;
 }
 
-/** Go Chunk service (internal HTTP). */
+export type Visibility = "private" | "published";
+
+/** One unit of an Owner's context. */
+export interface Slice {
+  id: string;
+  owner: string; // Owner's ENS name
+  title: string;
+  tags: string[];
+  visibility: Visibility;
+  source: string;
+  sourceUpdatedAt: string | null; // RFC 3339, as asserted by the Owner
+  demo: boolean;
+}
+
+export type NewSlice = Omit<Slice, "id"> & { text: string };
+export type SliceUpdate = Partial<Pick<Slice, "tags" | "visibility">> & { sourceUpdatedAt?: string };
+
+/** Go Chunk service (internal HTTP): owns Slice + Chunk storage (ADR-0005). */
 export interface ChunkService {
   health(): Promise<boolean>;
-  index(sliceId: string, text: string): Promise<{ chunks: number }>;
+  createSlice(slice: NewSlice): Promise<{ slice: Slice; chunks: number }>;
+  getSlice(id: string): Promise<Slice | null>;
+  updateSlice(id: string, update: SliceUpdate): Promise<Slice | null>;
   search(sliceIds: string[], query: string, k: number): Promise<ChunkHit[]>;
 }
 
