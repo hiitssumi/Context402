@@ -6,6 +6,8 @@ export interface Wallet {
   address: Hex;
   chainId: number;
   signer: Signer;
+  /** The injected provider, for ENS reads and Owner-signed ENS transactions. */
+  provider?: EIP1193Provider;
 }
 
 /** The injected EIP-1193 wallet (MetaMask and friends), or null if none is installed. */
@@ -27,6 +29,7 @@ export async function connectWallet(): Promise<Wallet> {
   return {
     address,
     chainId,
+    provider,
     signer: {
       address,
       signMessage: ({ message }) => client.signMessage({ account: address, message }),
@@ -50,6 +53,7 @@ export function watchWallet(provider: EIP1193Provider, initial: Wallet, onChange
     onChange({
       address: signerAddress,
       chainId,
+      provider,
       signer: {
         address: signerAddress,
         signMessage: ({ message }) => client.signMessage({ account: signerAddress, message }),

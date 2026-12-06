@@ -159,6 +159,18 @@ describe("Roster from ENS", () => {
     expect((await signed("GET", catalogPath, intern, undefined, T0 + 61)).body.role).toBe("employee");
   });
 
+  it("drops a removed Member from the Roster after the 60s cache", async () => {
+    await signed("GET", catalogPath, intern);
+    deps.ens.set(OWNER, "context402-members", "employee");
+
+    clock = (T0 + 59) * 1000;
+    expect((await signed("GET", catalogPath, intern, undefined, T0 + 59)).body.role).toBe("intern");
+    clock = (T0 + 61) * 1000;
+    const res = await signed("GET", catalogPath, intern, undefined, T0 + 61);
+    expect(res.body.role).toBeNull();
+    expect(titles(res)).toEqual(["Public pricing"]);
+  });
+
   it("treats a Member whose Role isn't defined in context402-roles as an Outside Agent", async () => {
     deps.ens.set(`intern.${OWNER}`, "context402-role", "ceo");
     expect((await signed("GET", catalogPath, intern)).body.role).toBeNull();

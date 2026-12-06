@@ -35,6 +35,9 @@ export function OwnerForm({ ens, onEnsChange, onLoad, loading, address }: Props)
       <p className="hint">
         Signed in as <code>{address}</code>. The Gateway only lists Slices when this address holds the ENS name.
       </p>
+      <p className="hint">
+        No Owner name yet? Ask the builders to onboard you with <code>cd chain && npm run onboard -- &lt;label&gt; &lt;your address&gt;</code>.
+      </p>
     </form>
   );
 }
