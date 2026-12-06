@@ -1,12 +1,15 @@
 // In-memory fakes for every adapter. Tests mutate their public fields to set up scenarios.
 import { randomBytes, randomUUID } from "node:crypto";
 import { ImportError } from "../import-error.js";
+import { NOT_SHARED } from "./drive.js";
 import { AesGcmSecretBox } from "../secret-box.js";
 import type {
   ChatMessage,
   ChunkHit,
   ChunkService,
   Deps,
+  Drive,
+  DriveFile,
   EnsResolver,
   Facilitator,
   HederaAccountId,
@@ -179,6 +182,17 @@ export class FakeInferenceService implements InferenceService {
   }
 }
 
+export class FakeDrive implements Drive {
+  /** Files shared with anyone with the link, by link. */
+  files = new Map<string, DriveFile>();
+
+  async fetchFile(link: string) {
+    const file = this.files.get(link);
+    if (!file) throw new ImportError(NOT_SHARED);
+    return { ...file, bytes: Buffer.from(file.bytes) };
+  }
+}
+
 export function fakeDeps() {
   return {
     facilitator: new FakeFacilitator(),
@@ -188,6 +202,7 @@ export function fakeDeps() {
     chunkService: new FakeChunkService(),
     inferenceService: new FakeInferenceService(),
     notion: new FakeNotion(),
+    drive: new FakeDrive(),
     secrets: new AesGcmSecretBox(randomBytes(32)),
   } satisfies Deps;
 }

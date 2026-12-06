@@ -9,7 +9,11 @@ const UNREADABLE = new Set(["InvalidPDFException", "PasswordException", "FormatE
 export async function extractPdfText(base64: string): Promise<string> {
   const clean = base64.replace(/\s+/g, "");
   if (clean.length % 4 !== 0 || !BASE64.test(clean)) throw new ImportError("pdf must be base64");
-  const buf = Buffer.from(clean, "base64");
+  return extractPdfTextFromBytes(Buffer.from(clean, "base64"));
+}
+
+/** Text of a PDF's bytes, pages joined by blank lines. */
+export async function extractPdfTextFromBytes(buf: Buffer): Promise<string> {
   // The PDF spec allows the header anywhere in the first 1024 bytes.
   if (!buf.subarray(0, 1024).includes("%PDF-")) throw new ImportError("file is not a PDF");
 

@@ -1,9 +1,9 @@
 import { Router, type Request, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
-import type { Deps, NewSlice, SliceSource, SliceUpdate, Visibility } from "./adapters/types.js";
+import type { Deps, DriveFile, NewSlice, SliceSource, SliceUpdate, Visibility } from "./adapters/types.js";
 import { ImportError } from "./import-error.js";
-import { extractPdfText } from "./pdf.js";
+import { extractPdfText, extractPdfTextFromBytes } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
 
 /** Owner routes: signed by the Owner wallet that holds the ENS name (ADR-0004). */
@@ -153,7 +153,46 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     res.json(updated);
   });
 
+  // Drive import: a file shared with anyone with the link becomes a Slice (no OAuth).
+  router.post("/v1/owners/:ens/import/drive", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
+
+    const body = req.body ?? {};
+    const errors = [
+      ...validateUpdate(body),
+      ...(nonEmptyString(body.link) ? [] : ["link required"]),
+      ...(body.title === undefined || nonEmptyString(body.title) ? [] : ["title must be a non-empty string"]),
+    ];
+    if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
+
+    const file = await deps.drive.fetchFile(body.link.trim());
+    const text = await driveFileText(file);
+    res.status(201).json(
+      await deps.chunkService.createSlice({
+        owner: ens,
+        title: body.title?.trim() ?? file.name,
+        text,
+        ...ownerSliceFields(body),
+        source: "drive",
+        sourceUrl: file.url,
+        sourceUpdatedAt: body.sourceUpdatedAt ?? null,
+        demo: false,
+      }),
+    );
+  });
+
   return router;
+}
+
+/** Text of a Drive file: a Google Doc (exported as text), a text file, or a PDF. */
+async function driveFileText(file: DriveFile): Promise<string> {
+  let text: string;
+  if (file.mimeType === "application/pdf") text = await extractPdfTextFromBytes(file.bytes);
+  else if (file.mimeType.startsWith("text/")) text = file.bytes.toString("utf8").replace(/^\uFEFF/, ""); // Docs exports start with a BOM
+  else throw new ImportError(`file type ${file.mimeType} is not supported (Google Docs, text, or PDF only)`);
+  if (!text.trim()) throw new ImportError(`"${file.name}" is empty`);
+  return text;
 }
 
 /** Most Notion pages one import may take (each is embedded on the request path). */
