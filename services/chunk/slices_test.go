@@ -19,6 +19,7 @@ type slice struct {
 	Tags            []string `json:"tags"`
 	Visibility      string   `json:"visibility"`
 	Source          string   `json:"source"`
+	SourceURL       *string  `json:"sourceUrl"`
 	SourceUpdatedAt *string  `json:"sourceUpdatedAt"`
 	Demo            bool     `json:"demo"`
 }

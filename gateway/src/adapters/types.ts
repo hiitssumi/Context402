@@ -38,7 +38,7 @@ export interface ChunkHit {
 
 export type Visibility = "private" | "published";
 /** How a Slice was imported. */
-export type SliceSource = "paste" | "pdf";
+export type SliceSource = "paste" | "pdf" | "notion";
 
 /** One unit of an Owner's context. */
 export interface Slice {
@@ -48,6 +48,7 @@ export interface Slice {
   tags: string[];
   visibility: Visibility;
   source: SliceSource;
+  sourceUrl: string | null; // where the source lives (e.g. the Notion page), if anywhere
   sourceUpdatedAt: string | null; // RFC 3339, as asserted by the Owner
   demo: boolean;
 }
@@ -62,6 +63,31 @@ export interface ChunkService {
   getSlice(id: string): Promise<Slice | null>;
   updateSlice(id: string, update: SliceUpdate): Promise<Slice | null>;
   search(sliceIds: string[], query: string, k: number): Promise<ChunkHit[]>;
+  /** Stores the Owner's sealed Notion token (ADR-0008); the Chunk service never sees plaintext. */
+  setNotionToken(owner: string, ciphertext: string): Promise<void>;
+  getNotionToken(owner: string): Promise<string | null>;
+}
+
+export interface NotionPage {
+  id: string;
+  title: string;
+  url: string;
+  lastEditedTime: string; // RFC 3339
+}
+
+/** Notion API, called with an Owner's integration token. A rejected token throws ImportError. */
+export interface Notion {
+  checkToken(token: string): Promise<void>;
+  /** Pages shared with the integration. */
+  listPages(token: string): Promise<NotionPage[]>;
+  /** A page and its content as markdown, or null if the integration cannot see it. */
+  getPage(token: string, pageId: string): Promise<(NotionPage & { markdown: string }) | null>;
+}
+
+/** Symmetric encryption for secrets at rest (ADR-0008). */
+export interface SecretBox {
+  seal(plaintext: string): string;
+  open(ciphertext: string): string;
 }
 
 export interface ToolCall {
@@ -102,4 +128,6 @@ export interface Deps {
   ens: EnsResolver;
   chunkService: ChunkService;
   inferenceService: InferenceService;
+  notion: Notion;
+  secrets: SecretBox;
 }
