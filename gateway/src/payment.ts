@@ -14,7 +14,7 @@ export interface Price {
   description: string;
 }
 
-export const upstream =
+const upstream =
   (name: string) =>
   (err: unknown): never => {
     throw new UpstreamError(name, err);

@@ -41,13 +41,13 @@ export async function callerWorld() {
     source: "paste", sourceUrl: null, sourceUpdatedAt: null, demo: true,
   });
 
-  /** A signed POST at the current clock, optionally carrying an x402 payment. */
-  function call(who: Account, path: string, body: unknown, payment?: PaymentPayload) {
+  /** A signed POST at the current clock, optionally carrying an x402 payment (or a raw PAYMENT-SIGNATURE). */
+  function call(who: Account, path: string, body: unknown, payment?: PaymentPayload | string) {
     const raw = JSON.stringify(body);
     const ts = Math.floor(w.clock / 1000);
     const sig = Buffer.from(who.key.sign(Buffer.from(canonicalRequest("POST", path, raw, ts)))).toString("hex");
     const req = request(w.app).post(path).set({ "x-c402-account": who.id, "x-c402-ts": String(ts), "x-c402-sig": sig, "content-type": "application/json" });
-    if (payment) req.set("PAYMENT-SIGNATURE", encodePaymentSignatureHeader(payment));
+    if (payment) req.set("PAYMENT-SIGNATURE", typeof payment === "string" ? payment : encodePaymentSignatureHeader(payment));
     return req.send(raw);
   }
 

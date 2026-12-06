@@ -179,9 +179,15 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 
 ## #8 Orchestrated query (branch `ticket/8-orchestrated-query`, stacked on #6)
 
-- [ ] Shared x402 helper `paid(...)` (quote/verify/payer/work/settle) used by `/v1/chunks` and `/v1/query`
-- [ ] Seam tests first: 402 cap = maxSteps × 0.05 ℏ (default 10, 1..20); loop meters inference 0.05 ℏ + fetch_chunks 0.01 ℏ; fetches only readable Slices; Refund = cap − charged via HederaWriter.transfer; 0 / < 0.001 ℏ skipped + stated; cap hit → partial, full cap, no Refund; Receipt lists Steps + Refund tx; inference failure → nothing settled; Refund failure still answers
-- [ ] `orchestrate()` loop (session id = quote id), `POST /v1/query`
-- [ ] Real `SdkHederaWriter.transfer` (HBAR from Gateway account)
-- [ ] Live: real Inference svc (OpenCode Go) + Blocky402 + Refund on testnet; smoke covers `/v1/query`
-- [ ] ADR-0012 (partial = no answer text, Steps order, Refund after settle); code-review, simplify, PR after #28
+- [x] Shared x402 helper `paid(...)` (quote/verify/payer/work/settle) used by `/v1/chunks` and `/v1/query`
+- [x] Seam tests first: 402 cap = maxSteps × 0.05 ℏ (default 10, 1..20); loop meters inference 0.05 ℏ + fetch_chunks 0.01 ℏ; fetches only readable Slices; Refund = cap − charged via HederaWriter.transfer; 0 / < 0.001 ℏ skipped + stated; cap hit → partial, full cap, no Refund; Receipt lists Steps + Refund tx; inference failure → nothing settled; Refund failure still answers
+- [x] `orchestrate()` loop (session id = quote id), `POST /v1/query`
+- [x] Real `SdkHederaWriter.transfer` (HBAR from Gateway account)
+- [x] Live: real Inference svc (OpenCode Go) + Blocky402 + Refund on testnet; smoke covers `/v1/query`
+- [x] ADR-0012 (partial = no answer text, Steps order, Refund after settle); code-review, simplify, PR after #28
+
+### Review (#8)
+- All 6 ACs met. Live (testnet, real OpenCode model): /v1/query maxSteps 4 → 402 cap 20,000,000 → Blocky402 settle → inference → chunk_fetch → inference, answer "20 days…", charged 11,000,000, Refund 9,000,000 (employee +0.09 ℏ, Gateway paid ~0.002 ℏ fee, memo `Context402 Refund <quoteId>`) → Receipt with Steps, Refund tx, partial false. Smoke now covers /v1/chunks, /v1/query and the intern 403.
+- Tests: 127 Gateway (8 query seam tests); shared `test/caller-world.ts`.
+- Review fixes: partial returns its fetched Chunks; Step `sliceIds` = Slices its Chunks came from; "Chunks" not "passages" in prompts; model query capped; Refund in payment.ts; shared readable-Slice search in `check`; one Receipt shape (Chunk query: refund null, partial false); ADR-0012 notes (txId naming, Refund timeout → check mirror before resending, maxSteps ≤ 20).
+- Skipped: Refund field rename to plan's `tx` (API uses `txId` everywhere), typed request parsing, citation map dedupe.

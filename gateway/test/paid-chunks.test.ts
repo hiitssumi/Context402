@@ -1,7 +1,5 @@
-import { decodePaymentResponseHeader, encodePaymentSignatureHeader } from "@x402/core/http";
-import request from "supertest";
+import { decodePaymentResponseHeader } from "@x402/core/http";
 import { beforeEach, describe, expect, it } from "vitest";
-import { canonicalRequest } from "../src/signing.js";
 import { callerWorld, employee, intern, OWNER, pay, T0, type Account } from "./caller-world.js";
 
 // Paid Chunk query (#6): Access Check → 402 Capped Quote → x402 payment → Chunks + HCS Receipt.
@@ -29,7 +27,7 @@ describe("POST /v1/chunks: Capped Quote", () => {
 
   it("runs the Access Check before any price: a forbidden caller gets 403, even with a payment attached", async () => {
     const { accepted } = await quote(intern);
-        const res = await call(intern, { ...body, sliceIds: [w.board.id] }, pay(accepted));
+    const res = await call(intern, { ...body, sliceIds: [w.board.id] }, pay(accepted));
     expect(res.status).toBe(403);
     expect(w.deps.facilitator.verified).toHaveLength(0);
     expect(w.deps.facilitator.settled).toHaveLength(0);
@@ -61,6 +59,8 @@ describe("POST /v1/chunks: paid", () => {
       steps: [{ type: "chunk_fetch", cost: CHUNK_FETCH, sliceIds: [w.handbook.id] }],
       price: CHUNK_FETCH,
       charged: CHUNK_FETCH,
+      refund: null,
+      partial: false,
       freshness: { note: "as asserted by Owner", slices: [{ sliceId: w.handbook.id, sourceUpdatedAt: "2026-11-01T00:00:00Z" }] },
       settlementTx: "0.0.7162784-1700000000-000000001",
       at: new Date(T0 * 1000).toISOString(),
@@ -125,11 +125,7 @@ describe("POST /v1/chunks: paid", () => {
   });
 
   it("answers a malformed payment header with 400", async () => {
-    const raw = JSON.stringify(body);
-    const ts = T0;
-    const sig = Buffer.from(employee.key.sign(Buffer.from(canonicalRequest("POST", PATH, raw, ts)))).toString("hex");
-    const res = await request(w.app).post(PATH).set({ "x-c402-account": employee.id, "x-c402-ts": String(ts), "x-c402-sig": sig, "payment-signature": "not base64 json", "content-type": "application/json" }).send(raw);
-    expect(res.status).toBe(400);
+    expect((await call(employee, body, "not base64 json")).status).toBe(400);
   });
 
   it("returns 402 and no Chunks when settlement fails", async () => {
