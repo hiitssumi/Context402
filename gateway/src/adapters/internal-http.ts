@@ -11,6 +11,17 @@ import type {
   ToolSpec,
 } from "./types.js";
 
+/** A non-2xx, non-404 response from a Go service's internal API. */
+export class InternalHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly detail: string,
+    path: string,
+  ) {
+    super(`${path} → ${status}: ${detail}`);
+  }
+}
+
 class InternalClient {
   constructor(
     private baseUrl: string,
@@ -37,7 +48,7 @@ class InternalClient {
       signal: AbortSignal.timeout(60_000),
     });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`${path} → ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw new InternalHttpError(res.status, (await res.text()).trim(), path);
     return (await res.json()) as T;
   }
 }

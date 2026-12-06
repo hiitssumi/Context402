@@ -1,4 +1,5 @@
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { InternalHttpError } from "./adapters/internal-http.js";
 import type { Deps } from "./adapters/types.js";
 import { ownerRoutes } from "./owner-routes.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -29,6 +30,12 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   });
 
   app.use(ownerRoutes(deps, now));
+
+  // A Go service rejecting input (400) is the caller's error, not ours.
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof InternalHttpError && err.status === 400) return void res.status(400).json({ error: err.detail });
+    next(err);
+  });
 
   return app;
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -149,7 +150,12 @@ func (s *service) insertSlice(ctx context.Context, req createSliceRequest, sourc
 }
 
 func (s *service) getSlice(w http.ResponseWriter, r *http.Request) {
-	slice, err := scanSlice(s.pool.QueryRow(r.Context(), "SELECT "+sliceColumns+" FROM slices WHERE id::text = $1", r.PathValue("id")))
+	id := r.PathValue("id")
+	if !isUUID(id) {
+		http.Error(w, "slice not found", http.StatusNotFound)
+		return
+	}
+	slice, err := scanSlice(s.pool.QueryRow(r.Context(), "SELECT "+sliceColumns+" FROM slices WHERE id = $1", id))
 	respondSlice(w, slice, err)
 }
 
@@ -160,6 +166,11 @@ type updateSliceRequest struct {
 }
 
 func (s *service) updateSlice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !isUUID(id) {
+		http.Error(w, "slice not found", http.StatusNotFound)
+		return
+	}
 	var req updateSliceRequest
 	if !decode(w, r, &req) {
 		return
@@ -181,8 +192,8 @@ func (s *service) updateSlice(w http.ResponseWriter, r *http.Request) {
 			visibility = COALESCE($4, visibility),
 			source_updated_at = COALESCE($5, source_updated_at),
 			updated_at = now()
-		WHERE id::text = $1 RETURNING `+sliceColumns,
-		r.PathValue("id"), req.Tags != nil, tags, req.Visibility, sourceDate))
+		WHERE id = $1 RETURNING `+sliceColumns,
+		id, req.Tags != nil, tags, req.Visibility, sourceDate))
 	respondSlice(w, slice, err)
 }
 
@@ -204,6 +215,12 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "k must be 1.."+strconv.Itoa(maxK), http.StatusBadRequest)
 		return
 	}
+	for _, id := range req.SliceIDs {
+		if !isUUID(id) {
+			http.Error(w, "sliceIds must be UUIDs", http.StatusBadRequest)
+			return
+		}
+	}
 	if len(req.SliceIDs) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"chunks": []Hit{}})
 		return
@@ -214,8 +231,9 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Access is decided per Slice: only Chunks of the given Slices are ever considered.
+	// A Query error surfaces from CollectRows (pgx idiom).
 	rows, _ := s.pool.Query(r.Context(), `SELECT id, slice_id, text, 1 - (embedding <=> $1::vector)
-		FROM chunks WHERE slice_id::text = ANY($2) ORDER BY embedding <=> $1::vector LIMIT $3`,
+		FROM chunks WHERE slice_id = ANY($2::uuid[]) ORDER BY embedding <=> $1::vector LIMIT $3`,
 		vectorLiteral(vectors[0]), req.SliceIDs, req.K)
 	hits, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Hit, error) {
 		var h Hit
@@ -253,6 +271,10 @@ func respondSlice(w http.ResponseWriter, slice Slice, err error) {
 		writeJSON(w, http.StatusOK, slice)
 	}
 }
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func isUUID(s string) bool { return uuidPattern.MatchString(s) }
 
 func validVisibility(v string) bool { return v == "private" || v == "published" }
 

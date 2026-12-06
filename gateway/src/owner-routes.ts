@@ -1,5 +1,6 @@
 import { Router, type Response } from "express";
 import { isAddressEqual } from "viem";
+import { normalize } from "viem/ens";
 import type { Deps, NewSlice, SliceUpdate } from "./adapters/types.js";
 import { requireEvmSignature } from "./signing.js";
 
@@ -18,7 +19,14 @@ export function ownerRoutes(deps: Deps, now: () => number) {
 
   // Paste import: text or markdown becomes a Slice.
   router.post("/v1/owners/:ens/slices", signed, async (req, res) => {
-    const ens = req.params.ens as string;
+    let ens: string;
+    try {
+      ens = normalize(req.params.ens as string);
+    } catch {
+      return void res.status(400).json({ error: "invalid ENS name" });
+    }
+    if (!(await signerOwns(ens, res))) return;
+
     const body = req.body ?? {};
     const errors = [
       ...validateUpdate(body),
@@ -27,7 +35,6 @@ export function ownerRoutes(deps: Deps, now: () => number) {
       ...(body.demo === undefined || typeof body.demo === "boolean" ? [] : ["demo must be boolean"]),
     ];
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
-    if (!(await signerOwns(ens, res))) return;
 
     const slice: NewSlice = {
       owner: ens,
@@ -43,19 +50,21 @@ export function ownerRoutes(deps: Deps, now: () => number) {
   });
 
   router.patch("/v1/slices/:id", signed, async (req, res) => {
-    const body = req.body ?? {};
-    const errors = validateUpdate(body);
-    if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
-
     const slice = await deps.chunkService.getSlice(req.params.id as string);
     if (!slice) return void res.status(404).json({ error: "slice not found" });
     if (!(await signerOwns(slice.owner, res))) return;
+
+    const body = req.body ?? {};
+    const errors = validateUpdate(body);
+    if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
     const update: SliceUpdate = {};
     if (body.tags !== undefined) update.tags = body.tags;
     if (body.visibility !== undefined) update.visibility = body.visibility;
     if (body.sourceUpdatedAt !== undefined) update.sourceUpdatedAt = body.sourceUpdatedAt;
-    res.json(await deps.chunkService.updateSlice(slice.id, update));
+    const updated = await deps.chunkService.updateSlice(slice.id, update);
+    if (!updated) return void res.status(404).json({ error: "slice not found" });
+    res.json(updated);
   });
 
   return router;

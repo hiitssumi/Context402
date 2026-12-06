@@ -117,6 +117,12 @@ describe("POST /v1/owners/:ens/slices (paste import)", () => {
     expect(deps.chunkService.slices.size).toBe(0);
   });
 
+  it("normalizes the ENS name before checking ownership and storing", async () => {
+    const res = await signed("POST", "/v1/owners/Demo.Context402.eth/slices", paste);
+    expect(res.status).toBe(201);
+    expect(res.body.slice.owner).toBe(OWNER_ENS);
+  });
+
   it("rejects an ENS name with no owner with 403", async () => {
     const res = await signed("POST", "/v1/owners/nobody.context402.eth/slices", paste);
     expect(res.status).toBe(403);
