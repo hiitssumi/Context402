@@ -38,7 +38,7 @@ export interface ChunkHit {
 
 export type Visibility = "private" | "published";
 /** How a Slice was imported. */
-export type SliceSource = "paste" | "pdf" | "notion";
+export type SliceSource = "paste" | "pdf" | "notion" | "drive";
 
 /** One unit of an Owner's context. */
 export interface Slice {
@@ -82,6 +82,17 @@ export interface Notion {
   listPages(token: string): Promise<NotionPage[]>;
   /** A page and its content as markdown, or null if the integration cannot see it. */
   getPage(token: string, pageId: string): Promise<(NotionPage & { markdown: string }) | null>;
+}
+
+export interface DriveFile {
+  name: string;
+  mimeType: string; // e.g. text/plain (a Google Doc is exported as text), application/pdf
+  bytes: Buffer;
+}
+
+/** Google Drive by shared link, no OAuth. A private, missing, or malformed link throws ImportError. */
+export interface Drive {
+  fetchFile(link: string): Promise<DriveFile>;
 }
 
 /** Symmetric encryption for secrets at rest (ADR-0008). */
@@ -129,5 +140,6 @@ export interface Deps {
   chunkService: ChunkService;
   inferenceService: InferenceService;
   notion: Notion;
+  drive: Drive;
   secrets: SecretBox;
 }

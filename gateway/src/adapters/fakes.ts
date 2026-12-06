@@ -13,6 +13,8 @@ import type {
   HederaWriter,
   InferenceService,
   MirrorNode,
+  Drive,
+  DriveFile,
   NewSlice,
   Notion,
   NotionPage,
@@ -179,6 +181,17 @@ export class FakeInferenceService implements InferenceService {
   }
 }
 
+export class FakeDrive implements Drive {
+  /** Files shared with anyone with the link, by link. */
+  files = new Map<string, DriveFile>();
+
+  async fetchFile(link: string) {
+    const file = this.files.get(link);
+    if (!file) throw new ImportError("Drive link is not shared with anyone with the link (or does not exist)");
+    return { ...file, bytes: Buffer.from(file.bytes) };
+  }
+}
+
 export function fakeDeps() {
   return {
     facilitator: new FakeFacilitator(),
@@ -188,6 +201,7 @@ export function fakeDeps() {
     chunkService: new FakeChunkService(),
     inferenceService: new FakeInferenceService(),
     notion: new FakeNotion(),
+    drive: new FakeDrive(),
     secrets: new AesGcmSecretBox(randomBytes(32)),
   } satisfies Deps;
 }

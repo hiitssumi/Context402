@@ -106,3 +106,12 @@ Seams: Gateway public API (supertest + fakes), Go internal API (CI only: no Go/P
 - Known limits: a storage failure part-way through an import keeps earlier Slices; re-importing a page makes a new Slice (no update-in-place); Notion's markdown API refuses truncated (huge) pages.
 - Not live-tested against real Notion (no integration token here); the adapter's mapping is unit-tested with a stubbed client.
 - Skipped from simplify: generic credentials table / typed provider errors / shared importer (Drive needs no token), Notion client reuse, concurrent Slice creation.
+
+## #16 Drive import (branch `ticket/16-drive-import`)
+
+Seam: Gateway public API (supertest + fakes). No Go change (Slice `sourceUrl` exists since #15).
+
+- [ ] Gateway-seam tests: `POST /v1/owners/:ens/import/drive` `{link, title?, tags?, visibility?, sourceUpdatedAt?}` → Doc / text / PDF become one Slice (`source: "drive"`, `sourceUrl` = link); private link, unsupported type, bad link, empty file → 400; 403 stranger
+- [ ] Real `Drive` adapter: file id from the link only (no arbitrary URLs fetched); Docs → `export?format=txt`, files → `uc?export=download`; login redirect / HTML instead of file → "link is not shared with anyone with the link"; 10MB cap. Unit tests with stubbed fetch
+- [ ] `extractPdfText` split so PDF bytes (not just base64) can be extracted
+- [ ] code-review, simplify, PR, merge, close #16
