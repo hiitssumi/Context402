@@ -285,3 +285,9 @@ Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-
 - [x] ADR-0018; README onboarding section; `VITE_ENS_ROOT`.
 - [x] `web`: 75 tests (26 new roster/plan/save), typecheck, build; `chain`: 20 tests (9 new onboarding), typecheck; `gateway`: 181 tests.
 - [ ] Live verification (reviewer): real Owner wallet signing Sepolia writes, and a real `npm run onboard` against `context402.eth`.
+
+### Review (#13 part 2)
+- PR #37. `web` 75 tests, `chain` 20, `gateway` 181; all CI jobs green.
+- Review fix: the onboarding hint was duplicated in `App.tsx` and `RosterEditor.tsx`; it is now one `onboardingHint` in `roster.ts`.
+- The review checked the plan/record compatibility with `gateway/src/roster.ts`, the ensjs ABI for `unsafeTransfer`, and idempotent retries after a partial write (create skips an existing name, records are re-sent).
+- Still open: live Owner-wallet ENS writes and a real onboarding run; #13 stays open until the builders do both.
