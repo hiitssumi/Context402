@@ -1,31 +1,48 @@
-import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
-import type { PaymentPayload } from "@x402/core/types";
 import { Router, type Request, type Response } from "express";
-import type { ChunkHit, Deps, HederaAccountId, Slice } from "./adapters/types.js";
-import { UpstreamError } from "./errors.js";
+import type { ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
-import { CHUNK_FETCH_PRICE, quoteBook, type Quote } from "./quotes.js";
+import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
+import { x402Payments, type Refund } from "./payment.js";
+import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
-import { sha256hex, type RawBodyRequest } from "./signing.js";
+import type { RawBodyRequest } from "./signing.js";
 
 const hashscan = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
 const MAX_K = 50;
 const MAX_QUERY = 1000;
+const MAX_STEPS = 20;
+const DEFAULT_STEPS = 10;
 const FRESHNESS_NOTE = "as asserted by Owner";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Caller (agent) routes: signed with the caller's Hedera key (ADR-0010). */
+/** Caller (agent) routes: signed with the caller's Hedera key (ADR-0010), paid over x402 (ADR-0011). */
 export function callerRoutes(deps: Deps, now: () => number) {
   const router = Router();
   const roster = rosterCache(deps.ens, now);
-  const quotes = quoteBook(now);
+  const { paid, refund: sendRefund } = x402Payments(deps, now);
 
   /** The Owner's Slices this caller may read, and the caller's Role. */
   async function access(owner: string, account: string | null) {
     const [r, slices] = await Promise.all([roster(owner), deps.chunkService.listSlices(owner)]);
     const role = roleOf(r, account);
     return { role, readable: slices.filter((s) => canRead(s, role)) };
+  }
+
+  /** Access Check for `requested` Slices (default: all readable). Sends the 403 + HCS rejection itself; null then. */
+  async function check(res: Response, owner: string, account: HederaAccountId, requested?: string[]) {
+    const { role, readable } = await access(owner, account);
+    const readableIds = new Set(readable.map((s) => s.id));
+    const sliceIds = requested ?? [...readableIds];
+    if (sliceIds.length > 0 && sliceIds.every((id) => readableIds.has(id))) {
+      const slices = new Map(readable.map((s) => [s.id, s]));
+      /** A Chunk search over the allowed Slices; hits outside them (never expected) are dropped before any charge. */
+      const search = async (query: string, k: number) => (await deps.chunkService.search(sliceIds, query, k)).filter((h) => slices.has(h.sliceId));
+      return { slices, search };
+    }
+    const reason = sliceIds.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
+    await reject(res, { owner, account, role, sliceIds: requested ?? [], reason });
+    return null;
   }
 
   // Free catalog: signature optional; unsigned = Outside Agent view.
@@ -38,87 +55,86 @@ export function callerRoutes(deps: Deps, now: () => number) {
     res.json({ owner, account, role: role?.name ?? null, slices });
   });
 
-  // Direct Chunk API: Access Check → 402 Capped Quote → x402 payment → Chunks + HCS Receipt (ADR-0011).
+  // Direct Chunk API: one Chunk fetch Step, its price is the cap (ADR-0011).
   router.post("/v1/chunks", hederaSignature(deps.mirrorNode, now), async (req: RawBodyRequest, res) => {
     const body = parseChunksRequest(req);
     if (typeof body === "string") return void res.status(400).json({ error: body });
     const account: string = res.locals.account;
-    const { role, readable } = await access(body.owner, account);
+    const allowed = await check(res, body.owner, account, body.sliceIds);
+    if (!allowed) return;
 
-    const readableIds = new Set(readable.map((s) => s.id));
-    const requested = body.sliceIds ?? [...readableIds];
-    const denied = requested.length === 0 || requested.some((id) => !readableIds.has(id));
-    if (denied) {
-      const reason = requested.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
-      return reject(res, { owner: body.owner, account, role, sliceIds: body.sliceIds ?? [], reason });
-    }
-
-    const bodyHash = sha256hex(req.rawBody ?? "");
-    const header = req.get("payment-signature");
-    if (!header) return quote402(res, account, bodyHash);
-    let payment: PaymentPayload;
-    try {
-      payment = decodePaymentSignatureHeader(header);
-    } catch {
-      return void res.status(400).json({ error: "malformed PAYMENT-SIGNATURE header" });
-    }
-
-    const quote = quotes.take(payment, account, bodyHash);
-    if (typeof quote === "string") return quote402(res, account, bodyHash, quote);
-
-    const verified = await deps.facilitator.verify(payment, quote.requirements).catch(upstream("facilitator"));
-    if (!verified.valid) return quote402(res, account, bodyHash, `payment invalid: ${verified.reason ?? "unknown"}`);
-    if (verified.payer !== account) return quote402(res, account, bodyHash, "payment must come from the signing account");
-
-    // Fetch before settling: if the Chunk service fails, nothing is charged.
-    const cited = new Map(readable.map((s) => [s.id, s]));
-    const hits = (await deps.chunkService.search(requested, body.query, body.k)).filter((h) => cited.has(h.sliceId));
-    const settled = await deps.facilitator.settle(payment, quote.requirements).catch((err) => {
-      // A timeout may still have settled: log enough to reconcile by hand.
-      console.error(`settlement of quote ${quote.id} by ${account} (${quote.amount} tinybars) has an unknown outcome:`, err);
-      throw new UpstreamError("facilitator", err);
-    });
-    if (!settled.success || !settled.txId) return quote402(res, account, bodyHash, `settlement failed: ${settled.reason ?? "unknown"}`);
-
-    const receipt = await writeReceipt({ quote, owner: body.owner, query: body.query, sliceIds: requested, hits, cited, settlementTx: settled.txId });
-    res.set("PAYMENT-RESPONSE", encodePaymentResponseHeader({ success: true, transaction: settled.txId, network: quote.requirements.network, payer: account }));
+    const price = { cap: CHUNK_FETCH_PRICE, resource: "/v1/chunks", description: "Context402 Chunk query" };
+    const done = await paid(req, res, account, price, () => allowed.search(body.query, body.k));
+    if (!done) return;
+    const hits = done.result;
+    const steps: Step[] = [chunkFetchStep(hits)];
+    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.query, steps, charged: done.quote.amount, hits, slices: allowed.slices, settlementTx: done.settlementTx });
     res.json({
-      chunks: hits.map((h) => ({ ...h, citation: citation(cited.get(h.sliceId)!) })),
-      charged: String(quote.amount),
-      settlement: { txId: settled.txId, hashscanUrl: hashscan(settled.txId) },
+      chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
+      charged: String(done.quote.amount),
+      settlement: { txId: done.settlementTx, hashscanUrl: hashscan(done.settlementTx) },
       receipt,
     });
   });
 
-  /** 402 with a fresh Capped Quote for this request; `error` says why an attached payment wasn't taken. */
-  async function quote402(res: Response, account: HederaAccountId, bodyHash: string, error = "payment required") {
-    const id = quotes.newId();
-    const amount = CHUNK_FETCH_PRICE; // a Chunk query is one Chunk fetch Step
-    const requirements = await deps.facilitator.requirements(amount, { quoteId: id }).catch(upstream("facilitator"));
-    const quote = quotes.add({ id, account, bodyHash, amount, requirements });
-    const required = { x402Version: 2, error, resource: { url: "/v1/chunks", description: "Context402 Chunk query" }, accepts: [requirements] };
-    res.status(402).set("PAYMENT-REQUIRED", encodePaymentRequiredHeader(required));
-    res.json({ ...required, quote: { id, account, amount: String(amount), expiresAt: new Date(quote.expiresAt).toISOString() } });
-  }
+  // Orchestrated query: metered Steps up to the Capped Quote, unused value refunded on-chain (ADR-0002, ADR-0012).
+  router.post("/v1/query", hederaSignature(deps.mirrorNode, now), async (req: RawBodyRequest, res) => {
+    const body = parseQueryRequest(req);
+    if (typeof body === "string") return void res.status(400).json({ error: body });
+    const account: string = res.locals.account;
+    const allowed = await check(res, body.owner, account);
+    if (!allowed) return;
 
-  /** The public Receipt on HCS; null (logged) if HCS is down: the caller has paid, so the Chunks still go out. */
-  async function writeReceipt(r: { quote: Quote; owner: string; query: string; sliceIds: string[]; hits: ChunkHit[]; cited: Map<string, Slice>; settlementTx: string }) {
-    const price = String(r.quote.amount);
+    const price = { cap: BigInt(body.maxSteps) * INFERENCE_PRICE, resource: "/v1/query", description: `Context402 query, up to ${body.maxSteps} Steps` };
+    const done = await paid(req, res, account, price, (quote) =>
+      orchestrate({
+        inference: deps.inferenceService,
+        sessionId: quote.id,
+        question: body.question,
+        cap: quote.amount,
+        search: allowed.search,
+      }),
+    );
+    if (!done) return;
+    const { answer, partial, steps, charged, hits } = done.result;
+    const refund = partial ? null : await sendRefund(done.quote, charged);
+    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.question, steps, charged, hits, slices: allowed.slices, settlementTx: done.settlementTx, refund, partial });
+    res.json({
+      answer,
+      partial,
+      citations: [...new Set(hits.map((h) => h.sliceId))].map((id) => citation(allowed.slices.get(id)!)),
+      // The Chunks the model was given: the content of a partial result.
+      chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
+      steps,
+      charged: String(charged),
+      refund: refund && "txId" in refund ? { ...refund, hashscanUrl: hashscan(refund.txId) } : refund,
+      settlement: { txId: done.settlementTx, hashscanUrl: hashscan(done.settlementTx) },
+      receipt,
+    });
+  });
+
+  /** The public Receipt on HCS; null (logged) if HCS is down: the caller has paid, so the result still goes out. */
+  function writeReceipt(
+    quote: Quote,
+    r: { owner: string; query: string; steps: Step[]; charged: Tinybars; hits: ChunkHit[]; slices: Map<string, Slice>; settlementTx: string; refund?: Refund | null; partial?: boolean },
+  ) {
     const citedIds = [...new Set(r.hits.map((h) => h.sliceId))];
     const message = JSON.stringify({
       type: "receipt",
-      quoteId: r.quote.id,
+      quoteId: quote.id,
       owner: r.owner,
-      account: r.quote.account,
+      account: quote.account,
       query: r.query,
-      steps: [{ type: "chunk_fetch", cost: price, sliceIds: r.sliceIds }],
-      price,
-      charged: price,
-      freshness: { note: FRESHNESS_NOTE, slices: citedIds.map((id) => ({ sliceId: id, sourceUpdatedAt: r.cited.get(id)!.sourceUpdatedAt })) },
+      steps: r.steps,
+      price: String(quote.amount),
+      charged: String(r.charged),
+      refund: r.refund ?? null,
+      partial: r.partial ?? false,
+      freshness: { note: FRESHNESS_NOTE, slices: citedIds.map((id) => ({ sliceId: id, sourceUpdatedAt: r.slices.get(id)!.sourceUpdatedAt })) },
       settlementTx: r.settlementTx,
       at: new Date(now()).toISOString(),
     });
-    return publish(message, `paid query ${r.quote.id} settled (${r.settlementTx}) but its Receipt was not written to HCS`);
+    return publish(message, `paid query ${quote.id} settled (${r.settlementTx}) but its Receipt was not written to HCS`);
   }
 
   /** 403 + public HCS rejection record; the HCS write failing never turns a rejection into an allow. */
@@ -141,29 +157,35 @@ export function callerRoutes(deps: Deps, now: () => number) {
   return router;
 }
 
-interface ChunksRequest {
-  owner: string;
-  query: string;
-  k: number;
-  sliceIds?: string[];
-}
-
-function parseChunksRequest(req: Request): ChunksRequest | string {
-  const b = req.body ?? {};
+function parseOwnerAndText(b: Record<string, unknown>, field: "query" | "question") {
   const owner = typeof b.owner === "string" ? parseEnsName(b.owner) : null;
   if (!owner) return "owner must be an ENS name";
-  if (typeof b.query !== "string" || !b.query.trim()) return "query required";
-  if (b.query.length > MAX_QUERY) return `query must be at most ${MAX_QUERY} characters`; // it goes on the public Receipt
+  const text = b[field];
+  if (typeof text !== "string" || !text.trim()) return `${field} required`;
+  if (text.length > MAX_QUERY) return `${field} must be at most ${MAX_QUERY} characters`; // it goes on the public Receipt
+  return { owner, text };
+}
+
+function parseChunksRequest(req: Request) {
+  const b = req.body ?? {};
+  const base = parseOwnerAndText(b, "query");
+  if (typeof base === "string") return base;
   const k = b.k ?? 5;
   if (!Number.isInteger(k) || k < 1 || k > MAX_K) return `k must be 1..${MAX_K}`;
   // Slice ids go into the public HCS rejection record, so only well-formed ids, and a bounded number.
   if (b.sliceIds !== undefined && !(Array.isArray(b.sliceIds) && b.sliceIds.length <= MAX_K && b.sliceIds.every((id: unknown) => typeof id === "string" && UUID.test(id)))) {
     return `sliceIds must be at most ${MAX_K} Slice ids`;
   }
-  return { owner, query: b.query, k, sliceIds: b.sliceIds };
+  return { owner: base.owner, query: base.text, k: k as number, sliceIds: b.sliceIds as string[] | undefined };
+}
+
+function parseQueryRequest(req: Request) {
+  const b = req.body ?? {};
+  const base = parseOwnerAndText(b, "question");
+  if (typeof base === "string") return base;
+  const maxSteps = b.maxSteps ?? DEFAULT_STEPS;
+  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS) return `maxSteps must be 1..${MAX_STEPS}`;
+  return { owner: base.owner, question: base.text, maxSteps: maxSteps as number };
 }
 
 const citation = (s: Slice) => ({ sliceId: s.id, title: s.title, sourceUrl: s.sourceUrl, sourceUpdatedAt: s.sourceUpdatedAt });
-const upstream = (name: string) => (err: unknown): never => {
-  throw new UpstreamError(name, err);
-};

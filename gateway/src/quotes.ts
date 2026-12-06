@@ -3,8 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import type { HederaAccountId, Tinybars } from "./adapters/types.js";
 
-/** Price of one Chunk fetch Step: 0.01 ℏ. */
-export const CHUNK_FETCH_PRICE: Tinybars = 1_000_000n;
 /** How long a Capped Quote can be paid. */
 export const QUOTE_TTL_MS = 120_000;
 /** Open quotes kept at most (oldest dropped): every unpaid 402 adds one. */
