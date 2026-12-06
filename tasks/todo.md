@@ -247,3 +247,22 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Tests: 161 Gateway (8 ledger, 2 mirror contract); ledger tests mutation-checked.
 - Review fixes: settlement counted once + must be paid by the Receipt's payer; Refund/payout amounts verified against the Gateway's debit; revenue = price − sent Refund; malformed Receipts skipped; qualifying checks in parallel per payer; failed build never wipes a newer cache entry; `hashscan` in its own module.
 - Skipped: per-row links for network fees, receipts table (later), ledger paging beyond 100 messages.
+
+## #13 part 1 Owner dashboard (Slices) (branch `ticket/13-dashboard-slices`)
+
+Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-tested against the Gateway's own verifier.
+
+- [x] Gateway-seam tests first: `GET /v1/owners/:ens/slices` lists all of the Owner's Slices (Private + Published) with listing fields only; another Owner's Slices excluded; empty list; normalized ENS; stranger → 403, unsigned → 401, bad ENS → 400
+- [x] `GET /v1/owners/:ens/slices` (same `requireEvmSignature` + ENS-holder check as the other Owner routes)
+- [x] CORS for the browser SPA (`CORS_ORIGIN`, default `*`, preflight without a signature) — required for direct Gateway calls (ADR-0017)
+- [x] `web/`: Vite + React + TypeScript SPA, pinned versions; injected wallet (Sepolia), ENS normalization, Slice list, paste upload, inline tags/visibility/source-date edits, 400/401/403 hints, light/dark + phone width
+- [x] `web/src/signing.ts` builds ADR-0004's canonical string and headers; `gateway/test/web-signing.test.ts` signs with the web module and the Gateway accepts it (POST + bodyless GET); web tests cover canonical/byte-identity/error mapping
+- [x] CI `web` job: `npm ci`, typecheck, test, build
+- [x] ADR-0017: SPA calling the Gateway directly, signed by the Owner wallet, no server session
+
+### Review (#13 part 1)
+- Part 1 criteria met: wallet connects → enters an ENS name → `GET /v1/owners/:ens/slices` returns only that Owner's Slices (Private and Published); paste upload and inline tags/visibility/source-date edits use the existing signed Owner routes.
+- Tests: Gateway 175 (8 owner-list incl. CORS, 6 web-signing contract); web 21 (signing, API error mapping, source dates).
+- `viem 2.58.10` was requested by the ticket but is newer than the 2-week rule (published 2026-12-04, matching `gateway`'s range); all other versions were published before 2026-11-22.
+- Unverified here: a real browser wallet and the UI end-to-end (no desktop browser attached in this session; the Gateway→route flows are covered by supertest, the signer by the contract test). No live Gateway/Sepolia run.
+- Part 2 (Roles/Roster editor, ENS writes, onboarding) not started.

@@ -17,12 +17,28 @@ export interface AppOptions {
   gatewayAccount?: string;
   /** HCS topic the Gateway writes Receipts and rejections to (the ledger reads it back). */
   topicId?: string;
+  /** Origin the browser SPA may call from (`*` allows any; ADR-0017). */
+  corsOrigin?: string;
 }
 
 const BODY_LIMIT = "5mb";
 
-export function createApp(deps: Deps, { now = Date.now, builderAccounts = [], gatewayAccount, topicId }: AppOptions = {}) {
+export function createApp(
+  deps: Deps,
+  { now = Date.now, builderAccounts = [], gatewayAccount, topicId, corsOrigin = "*" }: AppOptions = {},
+) {
   const app = express();
+
+  // The Owner dashboard is a browser SPA calling the Gateway directly (ADR-0017).
+  // Signed requests send no cookies, so any origin may call; the signature still gates every Owner route.
+  app.use((req, res, next) => {
+    res.set("Access-Control-Allow-Origin", corsOrigin);
+    res.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "content-type, x-c402-address, x-c402-ts, x-c402-sig");
+    if (req.method === "OPTIONS") return void res.status(204).end();
+    next();
+  });
+
   app.use(
     express.json({
       limit: BODY_LIMIT,
