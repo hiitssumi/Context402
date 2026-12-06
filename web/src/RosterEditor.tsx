@@ -4,6 +4,7 @@ import {
   addMember,
   addRole,
   memberName,
+  onboardingHint,
   parseTags,
   planIsEmpty,
   removeMember,
@@ -55,10 +56,6 @@ export function RosterEditor({ owner, wallet, onError, onNotice, onOnboarding }:
     setVersion((v) => v + 1);
   }, [owner, wallet.address]);
 
-  function onboardingHint(): string {
-    return `This wallet does not hold ${owner}. If you do not have an Owner name yet, ask the builders to onboard you: cd chain && npm run onboard -- your-label ${wallet.address}`;
-  }
-
   async function load(silent = false) {
     if (!wallet.provider) {
       onError("Reconnect the wallet so the dashboard can read ENS.");
@@ -72,7 +69,7 @@ export function RosterEditor({ owner, wallet, onError, onNotice, onOnboarding }:
         setCurrent(null);
         setDraft(null);
         setNotOwner(true);
-        onOnboarding(onboardingHint());
+        onOnboarding(onboardingHint(owner, wallet.address));
         return;
       }
       onOnboarding(null);

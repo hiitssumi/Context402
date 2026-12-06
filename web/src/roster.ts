@@ -85,6 +85,10 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const memberName = (owner: string, label: string) => `${label}.${owner}`;
 
+/** The hint shown when the connected wallet does not hold the Owner name it entered. */
+export const onboardingHint = (name: string, address: string): string =>
+  `This wallet does not hold ${name}. If you do not have an Owner name yet, ask the builders to onboard you: cd chain && npm run onboard -- your-label ${address}`;
+
 /** Parses the `context402-roles` record; null/empty means no Roles, malformed JSON throws. */
 export function parseRolesRecord(json: string | null): Role[] {
   if (!json) return [];

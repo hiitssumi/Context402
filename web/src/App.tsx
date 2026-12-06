@@ -11,14 +11,12 @@ import {
 import { GATEWAY_URL } from "./config.js";
 import { SEPOLIA_CHAIN_ID, describeError, shortAddress } from "./format.js";
 import { OwnerForm } from "./OwnerForm.js";
+import { onboardingHint } from "./roster.js";
 import { RosterEditor } from "./RosterEditor.js";
 import { SliceCard } from "./SliceCard.js";
 import { UploadForm } from "./UploadForm.js";
 import { walletHoldsName } from "./roster-chain.js";
 import { connectWallet, injectedWallet, switchToSepolia, watchWallet, type Wallet } from "./wallet.js";
-
-const onboardingHint = (name: string, address: string) =>
-  `This wallet does not hold ${name}. If you do not have an Owner name yet, ask the builders to onboard you: cd chain && npm run onboard -- your-label ${address}`;
 
 export default function App() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
