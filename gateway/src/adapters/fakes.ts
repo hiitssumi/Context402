@@ -1,4 +1,5 @@
 // In-memory fakes for every adapter. Tests mutate their public fields to set up scenarios.
+import { randomUUID } from "node:crypto";
 import type {
   ChatMessage,
   ChunkHit,
@@ -10,6 +11,9 @@ import type {
   HederaWriter,
   InferenceService,
   MirrorNode,
+  NewSlice,
+  Slice,
+  SliceUpdate,
   StepResult,
   Tinybars,
   ToolSpec,
@@ -58,6 +62,15 @@ export class FakeMirrorNode implements MirrorNode {
 export class FakeEnsResolver implements EnsResolver {
   /** key: `${name}|${recordKey}` */
   records = new Map<string, string>();
+  owners = new Map<string, `0x${string}`>();
+
+  setOwner(name: string, address: `0x${string}`) {
+    this.owners.set(name, address);
+  }
+
+  async getOwnerAddress(name: string) {
+    return this.owners.get(name) ?? null;
+  }
 
   set(name: string, key: string, value: string) {
     this.records.set(`${name}|${key}`, value);
@@ -70,22 +83,37 @@ export class FakeEnsResolver implements EnsResolver {
 
 export class FakeChunkService implements ChunkService {
   healthy = true;
+  slices = new Map<string, Slice>();
   chunks: ChunkHit[] = [];
 
   async health() {
     return this.healthy;
   }
 
-  async index(sliceId: string, text: string) {
-    const parts = text.split(/\n(?=#)/).filter((p) => p.trim());
-    parts.forEach((p, i) => this.chunks.push({ chunkId: `${sliceId}-${i}`, sliceId, text: p, score: 1 }));
-    return { chunks: parts.length };
+  async createSlice({ text, ...meta }: NewSlice) {
+    const slice: Slice = { ...meta, id: randomUUID() };
+    this.slices.set(slice.id, slice);
+    const parts = text.split(/\n(?=#)/).map((p) => p.trim()).filter(Boolean);
+    parts.forEach((p, i) => this.chunks.push({ chunkId: `${slice.id}-${i}`, sliceId: slice.id, text: p, score: 1 }));
+    return { slice: structuredClone(slice), chunks: parts.length };
+  }
+
+  async getSlice(id: string) {
+    const slice = this.slices.get(id);
+    return slice ? structuredClone(slice) : null;
+  }
+
+  async updateSlice(id: string, update: SliceUpdate) {
+    const slice = this.slices.get(id);
+    if (!slice) return null;
+    Object.assign(slice, update);
+    return structuredClone(slice);
   }
 
   async search(sliceIds: string[], query: string, k: number) {
-    const q = query.toLowerCase();
+    const words = query.toLowerCase().split(/\W+/).filter(Boolean);
     return this.chunks
-      .filter((c) => sliceIds.includes(c.sliceId) && c.text.toLowerCase().includes(q))
+      .filter((c) => sliceIds.includes(c.sliceId) && words.some((w) => c.text.toLowerCase().includes(w)))
       .slice(0, k);
   }
 }

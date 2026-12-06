@@ -20,3 +20,16 @@ Seams: Gateway public HTTP API (supertest + fakes), Go internal HTTP API (httpte
 - Neon project `context402` (falling-firefly-91413203) created; schema migrated twice via pooler.
 - Decisions: unsized `vector` until Q33 picks embeddings; chunk svc migrates on boot; forward-only migrator.
 - Deferred: shared Go service mux; golang-migrate.
+
+## #4 Paste import → indexed Slice (branch `ticket/4-paste-import`)
+
+Seams: Go internal API (real Postgres), Gateway public API (fakes).
+
+- [ ] ADR 0004: Owner request signing (EIP-191 over `METHOD|path|sha256(body)|ts`, ±60s)
+- [ ] ADR 0005: Slices + Chunks stored only via Chunk service internal API
+- [ ] Go: Embedder interface + deterministic `hash` provider (config `EMBEDDINGS_PROVIDER`)
+- [ ] Go: split by heading (oversized sections split on paragraphs)
+- [ ] Go: `POST /internal/slices` (store Slice + Chunks), `GET`/`PATCH /internal/slices/{id}`, `POST /internal/search` restricted to sliceIds
+- [ ] Gateway: owner signature verification (viem), ENS owner lookup via EnsResolver
+- [ ] Gateway: `POST /v1/owners/:ens/slices` (paste), `PATCH /v1/slices/:id`; 400/401/403/404
+- [ ] verify-backend, code-review, simplify, PR, merge, close #4

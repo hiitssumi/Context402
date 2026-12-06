@@ -13,7 +13,7 @@ import (
 const secret = "test-secret"
 
 func TestHealthOKAgainstRealPostgresWithPgvector(t *testing.T) {
-	srv := httptest.NewServer(chunk.NewHandler(dbtest.Migrated(t), secret))
+	srv := httptest.NewServer(chunk.NewHandler(dbtest.Migrated(t), secret, chunk.HashEmbedder{}))
 	defer srv.Close()
 
 	res, err := http.Get(srv.URL + "/health")
@@ -27,10 +27,10 @@ func TestHealthOKAgainstRealPostgresWithPgvector(t *testing.T) {
 }
 
 func TestInternalRoutesRequireSharedSecret(t *testing.T) {
-	srv := httptest.NewServer(chunk.NewHandler(dbtest.Migrated(t), secret))
+	srv := httptest.NewServer(chunk.NewHandler(dbtest.Migrated(t), secret, chunk.HashEmbedder{}))
 	defer srv.Close()
 
-	for _, path := range []string{"/internal/index", "/internal/search"} {
+	for _, path := range []string{"/internal/slices", "/internal/search"} {
 		for name, header := range map[string]string{"missing": "", "wrong": "nope"} {
 			t.Run(path+"/"+name, func(t *testing.T) {
 				req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(`{}`))

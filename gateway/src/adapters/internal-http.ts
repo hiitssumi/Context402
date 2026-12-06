@@ -1,5 +1,15 @@
 // Real ChunkService / InferenceService: HTTP clients for the Go services' internal API.
-import type { ChatMessage, ChunkHit, ChunkService, InferenceService, StepResult, ToolSpec } from "./types.js";
+import type {
+  ChatMessage,
+  ChunkHit,
+  ChunkService,
+  InferenceService,
+  NewSlice,
+  Slice,
+  SliceUpdate,
+  StepResult,
+  ToolSpec,
+} from "./types.js";
 
 class InternalClient {
   constructor(
@@ -13,20 +23,36 @@ class InternalClient {
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
+    const out = await this.call<T>("POST", path, body);
+    if (out === null) throw new Error(`${path} → 404`);
+    return out;
+  }
+
+  /** Internal API call; resolves null on 404. */
+  async call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
     const res = await fetch(`${this.baseUrl}${path}`, {
-      method: "POST",
+      method,
       headers: { "content-type": "application/json", "x-internal-secret": this.secret },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60_000),
     });
+    if (res.status === 404) return null;
     if (!res.ok) throw new Error(`${path} → ${res.status}: ${await res.text()}`);
     return (await res.json()) as T;
   }
 }
 
 export class HttpChunkService extends InternalClient implements ChunkService {
-  index(sliceId: string, text: string) {
-    return this.post<{ chunks: number }>("/internal/index", { sliceId, text });
+  createSlice(slice: NewSlice) {
+    return this.post<{ slice: Slice; chunks: number }>("/internal/slices", slice);
+  }
+
+  getSlice(id: string) {
+    return this.call<Slice>("GET", `/internal/slices/${encodeURIComponent(id)}`);
+  }
+
+  updateSlice(id: string, update: SliceUpdate) {
+    return this.call<Slice>("PATCH", `/internal/slices/${encodeURIComponent(id)}`, update);
   }
 
   async search(sliceIds: string[], query: string, k: number) {

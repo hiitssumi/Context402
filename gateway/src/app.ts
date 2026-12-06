@@ -1,9 +1,23 @@
 import express from "express";
 import type { Deps } from "./adapters/types.js";
+import { ownerRoutes } from "./owner-routes.js";
+import type { RawBodyRequest } from "./signing.js";
 
-export function createApp(deps: Deps) {
+export interface AppOptions {
+  /** Clock in ms; injectable for signature-skew tests. */
+  now?: () => number;
+}
+
+export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   const app = express();
-  app.use(express.json());
+  app.use(
+    express.json({
+      limit: "5mb",
+      verify: (req, _res, buf) => {
+        (req as RawBodyRequest).rawBody = buf;
+      },
+    }),
+  );
 
   app.get("/health", async (_req, res) => {
     const services = { chunkService: deps.chunkService, inferenceService: deps.inferenceService };
@@ -13,6 +27,8 @@ export function createApp(deps: Deps) {
     if (down.length) return void res.status(503).json({ status: "degraded", down });
     res.json({ status: "ok" });
   });
+
+  app.use(ownerRoutes(deps, now));
 
   return app;
 }

@@ -1,0 +1,3 @@
+# The Chunk service owns Slice and Chunk storage
+
+Slices and their Chunks are written and read only through the Go Chunk service's internal API (`/internal/slices`, `/internal/search`). The Gateway never touches those tables. Creating a Slice stores its metadata, splits, embeds, and indexes it in one transaction, so a Slice never exists without its Chunks. Keeping context data behind one service means the access-relevant query (search restricted to Slice ids) lives in one place and is tested against real Postgres, while the Gateway stays testable with an in-memory fake. Money records (quotes, receipts, rejections) belong to the Gateway.
