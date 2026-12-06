@@ -207,3 +207,11 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Tests: 139 Gateway (10 payout/qualifying seam, 2 mirror contract).
 - Review fixes: no "clean" cache (mirror lag would hide fresh funding), funded set bounded, ADR-0013 notes (payout reading, failed payout recovery, fee-payer false positive).
 - Simplify: Refund + payout share one `Transfer` type and `send()`. Skipped: caching clean payers (deliberately removed), bounded-collection helper, folding ownerShare into writeReceipt, building qualifyingCheck in createApp.
+
+## #10 Query Quota (branch `ticket/10-query-quota`, stacked on #9)
+
+- [x] Seam tests first: over quota → 403 + HCS, no quote; unpaid/expired/unsettled don't count; no quota = unlimited; new UTC day; /v1/query counts
+- [x] Role `quota` parsed from `context402-roles`; `quotaBook` (per Member per Owner per UTC day); check in Access Check; count after settlement
+- [x] ADR-0014
+- [x] Live: test root intern quota set to 1 → paid query 200, next → 403 + HCS rejection; restored to 20
+- [ ] code-review, simplify, PR after #30

@@ -8,6 +8,8 @@ const MAX_MEMBERS = 100;
 export interface Role {
   name: string;
   tags: string[];
+  /** Query Quota: paid queries per Member per UTC day; none = unlimited. */
+  quota?: number;
 }
 
 /** An Owner's Roles and Members, read from ENS (ADR-0001). */
@@ -72,8 +74,10 @@ function parseRoles(json: string | null): Map<string, Role> {
   }
   if (typeof parsed !== "object" || parsed === null) return roles;
   for (const [name, def] of Object.entries(parsed)) {
-    const tags = (def as { tags?: unknown })?.tags;
-    if (Array.isArray(tags) && tags.every((t) => typeof t === "string")) roles.set(name, { name, tags });
+    const { tags, quota } = (def ?? {}) as { tags?: unknown; quota?: unknown };
+    if (!Array.isArray(tags) || !tags.every((t) => typeof t === "string")) continue;
+    // A quota that isn't a whole number ≥ 0 is ignored rather than guessed at.
+    roles.set(name, Number.isInteger(quota) && (quota as number) >= 0 ? { name, tags, quota: quota as number } : { name, tags });
   }
   return roles;
 }
