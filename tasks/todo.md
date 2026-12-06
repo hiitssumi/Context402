@@ -227,4 +227,9 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - [x] `POST /v1/inference` + `/v1/query` share one `orchestrated()` handler; orchestrate takes a conversation
 - [x] Fake inference records message snapshots (was a live reference)
 - [x] Live: smoke step 2b (real model over a 3-turn conversation, Refund, Receipt)
-- [ ] code-review, simplify, PR after #31
+- [x] code-review, simplify, PR after #31
+
+### Review (#11)
+- Both ACs met; live smoke step 2b (real model over a 3-turn conversation, Refund 9,000,000, Receipt).
+- Tests: 151+ Gateway (5 inference, more 400 cases).
+- Review/simplify: quote description back to "query"/"inference" (not the path); shared `parseOwner`/`checkText`/`parseMaxSteps`; `parseTurns` with specific errors; `/v1/query` parses straight into a one-turn conversation; ADR-0012 notes forged assistant turns only steer the caller's own session.

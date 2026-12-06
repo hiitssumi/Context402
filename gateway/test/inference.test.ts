@@ -35,7 +35,7 @@ describe("POST /v1/inference", () => {
     const sent = w.deps.inferenceService.calls[0];
     expect(sent.sessionId).toBe(accepted.extra.quoteId);
     expect(sent.messages[0].role).toBe("system");
-    expect(sent.messages.slice(1)).toEqual(conversation);
+    expect(sent.messages.slice(1)).toEqual(conversation); // only role + content are passed on
 
     expect(JSON.parse(w.deps.hedera.messages[0])).toMatchObject({
       type: "receipt",
@@ -60,8 +60,13 @@ describe("POST /v1/inference", () => {
       [{ role: "user", content: "" }],
       [{ role: "user", content: "x".repeat(4001) }],
       Array.from({ length: 21 }, () => ({ role: "user", content: "hi" })),
+      [{ role: "user", content: 42 }],
+      [null],
+      [{ role: "user", content: "x".repeat(1001) }], // the last user turn goes on the public Receipt
+      "hi",
     ];
     for (const messages of bad) expect((await w.call(employee, PATH, { owner: OWNER, messages })).status).toBe(400);
+    expect((await w.call(employee, PATH, { ...req(), maxSteps: 21 })).status).toBe(400);
     expect(w.deps.facilitator.verified).toHaveLength(0);
   });
 
