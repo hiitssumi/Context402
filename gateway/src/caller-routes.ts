@@ -2,8 +2,8 @@ import { Router, type Request, type Response } from "express";
 import type { ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
-import { CHUNK_FETCH_PRICE, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
-import { x402Payments } from "./payment.js";
+import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
+import { x402Payments, type Refund } from "./payment.js";
 import type { Quote } from "./quotes.js";
 import { canRead, roleOf, rosterCache, type Role } from "./roster.js";
 import type { RawBodyRequest } from "./signing.js";
@@ -13,18 +13,14 @@ const MAX_K = 50;
 const MAX_QUERY = 1000;
 const MAX_STEPS = 20;
 const DEFAULT_STEPS = 10;
-/** Refunds smaller than this cost more in fees than they return (0.001 ℏ). */
-const MIN_REFUND: Tinybars = 100_000n;
 const FRESHNESS_NOTE = "as asserted by Owner";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-type Refund = { amount: string; txId: string } | { amount: string; skipped: string } | { amount: string; failed: true };
 
 /** Caller (agent) routes: signed with the caller's Hedera key (ADR-0010), paid over x402 (ADR-0011). */
 export function callerRoutes(deps: Deps, now: () => number) {
   const router = Router();
   const roster = rosterCache(deps.ens, now);
-  const { paid } = x402Payments(deps, now);
+  const { paid, refund: sendRefund } = x402Payments(deps, now);
 
   /** The Owner's Slices this caller may read, and the caller's Role. */
   async function access(owner: string, account: string | null) {
@@ -38,7 +34,12 @@ export function callerRoutes(deps: Deps, now: () => number) {
     const { role, readable } = await access(owner, account);
     const readableIds = new Set(readable.map((s) => s.id));
     const sliceIds = requested ?? [...readableIds];
-    if (sliceIds.length > 0 && sliceIds.every((id) => readableIds.has(id))) return { sliceIds, slices: new Map(readable.map((s) => [s.id, s])) };
+    if (sliceIds.length > 0 && sliceIds.every((id) => readableIds.has(id))) {
+      const slices = new Map(readable.map((s) => [s.id, s]));
+      /** A Chunk search over the allowed Slices; hits outside them (never expected) are dropped before any charge. */
+      const search = async (query: string, k: number) => (await deps.chunkService.search(sliceIds, query, k)).filter((h) => slices.has(h.sliceId));
+      return { slices, search };
+    }
     const reason = sliceIds.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;
     await reject(res, { owner, account, role, sliceIds: requested ?? [], reason });
     return null;
@@ -63,13 +64,10 @@ export function callerRoutes(deps: Deps, now: () => number) {
     if (!allowed) return;
 
     const price = { cap: CHUNK_FETCH_PRICE, resource: "/v1/chunks", description: "Context402 Chunk query" };
-    // Hits outside the readable Slices are dropped before any charge.
-    const done = await paid(req, res, account, price, async () =>
-      (await deps.chunkService.search(allowed.sliceIds, body.query, body.k)).filter((h) => allowed.slices.has(h.sliceId)),
-    );
+    const done = await paid(req, res, account, price, () => allowed.search(body.query, body.k));
     if (!done) return;
     const hits = done.result;
-    const steps: Step[] = [{ type: "chunk_fetch", cost: String(CHUNK_FETCH_PRICE), sliceIds: allowed.sliceIds }];
+    const steps: Step[] = [chunkFetchStep(hits)];
     const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.query, steps, charged: done.quote.amount, hits, slices: allowed.slices, settlementTx: done.settlementTx });
     res.json({
       chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
@@ -94,9 +92,7 @@ export function callerRoutes(deps: Deps, now: () => number) {
         sessionId: quote.id,
         question: body.question,
         cap: quote.amount,
-        sliceIds: allowed.sliceIds,
-        // Hits outside the readable Slices never reach the model.
-        search: async (ids, q, k) => (await deps.chunkService.search(ids, q, k)).filter((h) => allowed.slices.has(h.sliceId)),
+        search: allowed.search,
       }),
     );
     if (!done) return;
@@ -107,6 +103,8 @@ export function callerRoutes(deps: Deps, now: () => number) {
       answer,
       partial,
       citations: [...new Set(hits.map((h) => h.sliceId))].map((id) => citation(allowed.slices.get(id)!)),
+      // The Chunks the model was given: the content of a partial result.
+      chunks: hits.map((h) => ({ ...h, citation: citation(allowed.slices.get(h.sliceId)!) })),
       steps,
       charged: String(charged),
       refund: refund && "txId" in refund ? { ...refund, hashscanUrl: hashscan(refund.txId) } : refund,
@@ -114,19 +112,6 @@ export function callerRoutes(deps: Deps, now: () => number) {
       receipt,
     });
   });
-
-  /** Returns cap − charged to the payer on-chain, unless it is under 0.001 ℏ. A failed transfer is logged and stated. */
-  async function sendRefund(quote: Quote, charged: Tinybars): Promise<Refund> {
-    const amount = quote.amount - charged;
-    if (amount < MIN_REFUND) return { amount: String(amount), skipped: "below 0.001 ℏ" };
-    try {
-      const { txId } = await deps.hedera.transfer(quote.account, amount, `Context402 Refund ${quote.id}`);
-      return { amount: String(amount), txId };
-    } catch (err) {
-      console.error(`Refund of ${amount} tinybars to ${quote.account} for quote ${quote.id} failed:`, err);
-      return { amount: String(amount), failed: true };
-    }
-  }
 
   /** The public Receipt on HCS; null (logged) if HCS is down: the caller has paid, so the result still goes out. */
   function writeReceipt(

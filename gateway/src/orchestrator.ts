@@ -24,7 +24,7 @@ export interface Outcome {
 
 const FETCH_TOOL: ToolSpec = {
   name: "fetch_chunks",
-  description: "Search the Owner's context for passages relevant to a query. Returns passages with their Slice ids.",
+  description: "Search the Owner's context for Chunks relevant to a query. Returns Chunks of text with their Slice ids.",
   parameters: {
     type: "object",
     properties: { query: { type: "string" }, k: { type: "integer", minimum: 1, maximum: 10 } },
@@ -32,8 +32,11 @@ const FETCH_TOOL: ToolSpec = {
   },
 };
 const SYSTEM =
-  "You answer questions using only the Owner's context. Call fetch_chunks to find relevant passages, then answer briefly. " +
-  "If the passages don't answer the question, say so.";
+  "You answer questions using only the Owner's context. Call fetch_chunks to find relevant Chunks, then answer briefly. " +
+  "If the Chunks don't answer the question, say so.";
+const MAX_TOOL_QUERY = 1000;
+const DEFAULT_K = 5;
+const MAX_TOOL_K = 10;
 
 export async function orchestrate(o: {
   inference: InferenceService;
@@ -41,9 +44,8 @@ export async function orchestrate(o: {
   sessionId: string;
   question: string;
   cap: Tinybars;
-  /** Slices a Chunk fetch may search (those the caller may read). */
-  sliceIds: string[];
-  search: (sliceIds: string[], query: string, k: number) => Promise<ChunkHit[]>;
+  /** A Chunk fetch, already restricted to Slices the caller may read. */
+  search: (query: string, k: number) => Promise<ChunkHit[]>;
 }): Promise<Outcome> {
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM },
@@ -63,11 +65,11 @@ export async function orchestrate(o: {
 
     if (charged + CHUNK_FETCH_PRICE > o.cap) return partial();
     const call = result.toolCall;
-    const query = typeof call.arguments.query === "string" && call.arguments.query.trim() ? call.arguments.query : o.question;
-    const k = Number.isInteger(call.arguments.k) ? Math.min(Math.max(call.arguments.k as number, 1), 10) : 5;
-    const found = await o.search(o.sliceIds, query, k);
+    const query = typeof call.arguments.query === "string" && call.arguments.query.trim() ? call.arguments.query.slice(0, MAX_TOOL_QUERY) : o.question;
+    const k = Number.isInteger(call.arguments.k) ? Math.min(Math.max(call.arguments.k as number, 1), MAX_TOOL_K) : DEFAULT_K;
+    const found = await o.search(query, k);
     charged += CHUNK_FETCH_PRICE;
-    steps.push({ type: "chunk_fetch", cost: String(CHUNK_FETCH_PRICE), sliceIds: o.sliceIds });
+    steps.push(chunkFetchStep(found));
     hits.push(...found);
     messages.push(
       { role: "assistant", content: "", toolCalls: [call] },
@@ -75,3 +77,6 @@ export async function orchestrate(o: {
     );
   }
 }
+
+/** A Chunk fetch Step, listing the Slices its Chunks came from. */
+export const chunkFetchStep = (hits: ChunkHit[]): Step => ({ type: "chunk_fetch", cost: String(CHUNK_FETCH_PRICE), sliceIds: [...new Set(hits.map((h) => h.sliceId))] });

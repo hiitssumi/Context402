@@ -20,7 +20,12 @@ export const upstream =
     throw new UpstreamError(name, err);
   };
 
-export function x402Payments(deps: Pick<Deps, "facilitator">, now: () => number) {
+/** Refunds smaller than this cost more in fees than they return (0.001 ℏ). */
+const MIN_REFUND: Tinybars = 100_000n;
+
+export type Refund = { amount: string; txId: string } | { amount: string; skipped: string } | { amount: string; failed: true };
+
+export function x402Payments(deps: Pick<Deps, "facilitator" | "hedera">, now: () => number) {
   const quotes = quoteBook(now);
 
   /** 402 with a fresh Capped Quote for this request; `error` says why an attached payment wasn't taken. */
@@ -66,5 +71,18 @@ export function x402Payments(deps: Pick<Deps, "facilitator">, now: () => number)
     return { quote, settlementTx: settled.txId, result };
   }
 
-  return { paid };
+  /** Returns cap − charged to the payer on-chain, unless it is under 0.001 ℏ. A failed transfer is logged and stated. */
+  async function refund(quote: Quote, charged: Tinybars): Promise<Refund> {
+    const amount = quote.amount - charged;
+    if (amount < MIN_REFUND) return { amount: String(amount), skipped: "below 0.001 ℏ" };
+    try {
+      const { txId } = await deps.hedera.transfer(quote.account, amount, `Context402 Refund ${quote.id}`);
+      return { amount: String(amount), txId };
+    } catch (err) {
+      console.error(`Refund of ${amount} tinybars to ${quote.account} for quote ${quote.id} failed (check the mirror node before resending):`, err);
+      return { amount: String(amount), failed: true };
+    }
+  }
+
+  return { paid, refund };
 }

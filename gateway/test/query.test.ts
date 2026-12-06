@@ -87,6 +87,7 @@ describe("POST /v1/query: paid", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ answer: null, partial: true, charged: String(2 * INFERENCE), refund: null });
     expect(res.body.steps.map((s: { type: string }) => s.type)).toEqual(["inference", "chunk_fetch"]);
+    expect(res.body.chunks).toEqual([expect.objectContaining({ sliceId: w.handbook.id, text: expect.stringContaining("Twenty days") })]);
     expect(w.deps.hedera.transfers).toHaveLength(0);
     expect(JSON.parse(w.deps.hedera.messages[0])).toMatchObject({ partial: true, charged: String(2 * INFERENCE), refund: null });
   });
