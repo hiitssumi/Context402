@@ -17,17 +17,26 @@ export interface Account {
 }
 export const employee: Account = { id: "0.0.2001", key: PrivateKey.generateED25519() };
 export const intern: Account = { id: "0.0.2002", key: PrivateKey.generateECDSA() };
+/** Not on the Roster: an Outside Agent. */
+export const outsider: Account = { id: "0.0.3003", key: PrivateKey.generateED25519() };
+export const PAYOUT = "0.0.7000";
+export const BUILDER = "0.0.8000";
+export const GATEWAY = "0.0.5000";
 
-/** A fresh Gateway on fakes, with a Handbook (employee + intern) and a Board deck (nobody) Slice. */
+/**
+ * A fresh Gateway on fakes: Handbook (employee + intern), Board deck (nobody) and Pricing (Published)
+ * Slices; the Owner's payout account; builder account BUILDER.
+ */
 export async function callerWorld() {
   const deps = fakeDeps();
   const w = { deps, clock: T0 * 1000, app: undefined as unknown as ReturnType<typeof createApp> };
-  w.app = createApp(deps, { now: () => w.clock });
-  for (const a of [employee, intern]) {
+  w.app = createApp(deps, { now: () => w.clock, builderAccounts: [BUILDER, GATEWAY], gatewayAccount: GATEWAY });
+  for (const a of [employee, intern, outsider]) {
     deps.mirrorNode.keys.set(a.id, { type: a.key.type === "ED25519" ? "ED25519" : "ECDSA_SECP256K1", key: a.key.publicKey.toStringRaw() });
   }
   deps.ens.set(OWNER, "context402-roles", JSON.stringify({ employee: { tags: ["handbook", "ops"] }, intern: { tags: ["handbook"] } }));
   deps.ens.set(OWNER, "context402-members", "employee,intern");
+  deps.ens.set(OWNER, "context402-payout", PAYOUT);
   for (const [label, a] of [["employee", employee], ["intern", intern]] as const) {
     deps.ens.set(`${label}.${OWNER}`, "hedera-account", a.id);
     deps.ens.set(`${label}.${OWNER}`, "context402-role", label);
@@ -38,6 +47,10 @@ export async function callerWorld() {
   });
   const { slice: board } = await deps.chunkService.createSlice({
     owner: OWNER, title: "Board deck", tags: ["board"], visibility: "private", text: "# Q4\nLeave the numbers alone.",
+    source: "paste", sourceUrl: null, sourceUpdatedAt: null, demo: true,
+  });
+  const { slice: pricing } = await deps.chunkService.createSlice({
+    owner: OWNER, title: "Pricing", tags: ["pricing"], visibility: "published", text: "# Pricing\nOne query costs a cent.",
     source: "paste", sourceUrl: null, sourceUpdatedAt: null, demo: true,
   });
 
@@ -66,7 +79,7 @@ export async function callerWorld() {
     return { accepted, res: await call(who, path, body, pay(accepted)) };
   }
 
-  return { ...w, get clock() { return w.clock; }, set clock(v: number) { w.clock = v; }, handbook, board, call, quote, quoteAndPay };
+  return { ...w, get clock() { return w.clock; }, set clock(v: number) { w.clock = v; }, handbook, board, pricing, call, quote, quoteAndPay };
 }
 
 export const pay = (accepted: PaymentRequirements): PaymentPayload => ({ x402Version: 2, accepted, payload: { transaction: "base64-signed-transfer" } });

@@ -24,6 +24,7 @@ const upstream =
 const MIN_REFUND: Tinybars = 100_000n;
 
 export type Refund = { amount: string; txId: string } | { amount: string; skipped: string } | { amount: string; failed: true };
+export type Payout = { amount: string; to: HederaAccountId; txId: string } | { amount: string; skipped: string } | { amount: string; to: HederaAccountId; failed: true };
 
 export function x402Payments(deps: Pick<Deps, "facilitator" | "hedera">, now: () => number) {
   const quotes = quoteBook(now);
@@ -84,5 +85,18 @@ export function x402Payments(deps: Pick<Deps, "facilitator" | "hedera">, now: ()
     }
   }
 
-  return { paid, refund };
+  /** Pays the Owner 50% of charged (ADR-0013). A missing payout account or failed transfer is stated, never hidden. */
+  async function payout(quote: Quote, to: HederaAccountId | null, charged: Tinybars): Promise<Payout> {
+    const amount = String(charged / 2n);
+    if (!to) return { amount, skipped: "Owner has no payout account" };
+    try {
+      const { txId } = await deps.hedera.transfer(to, charged / 2n, `Context402 payout ${quote.id}`);
+      return { amount, to, txId };
+    } catch (err) {
+      console.error(`Owner payout of ${amount} tinybars to ${to} for quote ${quote.id} failed:`, err);
+      return { amount, to, failed: true };
+    }
+  }
+
+  return { paid, refund, payout };
 }

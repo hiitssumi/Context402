@@ -191,3 +191,12 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Tests: 127 Gateway (8 query seam tests); shared `test/caller-world.ts`.
 - Review fixes: partial returns its fetched Chunks; Step `sliceIds` = Slices its Chunks came from; "Chunks" not "passages" in prompts; model query capped; Refund in payment.ts; shared readable-Slice search in `check`; one Receipt shape (Chunk query: refund null, partial false); ADR-0012 notes (txId naming, Refund timeout → check mirror before resending, maxSteps ≤ 20).
 - Skipped: Refund field rename to plan's `tx` (API uses `txId` everywhere), typed request parsing, citation map dedupe.
+
+## #9 Owner payout + Qualifying Revenue (branch `ticket/9-owner-payout`)
+
+- [x] Seam tests first: 50% to `context402-payout` on Outside Agent Published queries; none on Private or Member queries; after Refund on /v1/query; skipped (no payout account); failed transfer; qualifying flags (builder, builder-funded, Gateway refunds don't taint)
+- [x] Roster reads `context402-payout`; `payout()` in payment.ts; `qualifyingCheck` (mirror credit history, cached)
+- [x] MirrorNode `receivedHbarFrom` (paged, bounded) + contract tests
+- [x] `BUILDER_ACCOUNTS` config; ADR-0013
+- [x] Live: separate test Gateway account 0.0.11762141 (topic 0.0.11762143), Outside Agent 0.0.11762142; smoke step 4 (payout on mirror + Receipt on HCS)
+- [ ] code-review, simplify, PR, merge

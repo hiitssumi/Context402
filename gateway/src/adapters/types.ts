@@ -27,6 +27,8 @@ export interface HederaWriter {
 export interface MirrorNode {
   /** Public key of an account, or null if the account does not exist. */
   getAccountKey(account: HederaAccountId): Promise<AccountKey | null>;
+  /** Whether `account` ever received HBAR from any of `senders` (e.g. was funded by a builder). */
+  receivedHbarFrom(account: HederaAccountId, senders: ReadonlySet<HederaAccountId>): Promise<boolean>;
 }
 
 /** ENS reads (Sepolia). */

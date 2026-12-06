@@ -17,6 +17,15 @@ beforeEach(async () => {
   hits = [];
   server = createServer((req, res) => {
     hits.push(req.url ?? "");
+    const tx = (req.url ?? "").match(/^\/api\/v1\/transactions\?account\.id=([^&]+).*?(?:&page=(\d+))?$/);
+    if (tx) {
+      // Two pages of credits for 0.0.1: a refund from the Gateway, then the account's funding by 0.0.8.
+      const page = Number(tx[2] ?? 0);
+      const pages = tx[1] === "0.0.1" ? [[{ account: "0.0.5", amount: -10 }], [{ account: "0.0.8", amount: -100 }]] : tx[1] === "0.0.9" ? Array(20).fill([]) : [[]];
+      const next = page + 1 < pages.length ? `/api/v1/transactions?account.id=${tx[1]}&type=credit&page=${page + 1}` : null;
+      const body = { transactions: [{ transfers: [...pages[page], { account: tx[1], amount: 1 }] }], links: { next } };
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    }
     const id = decodeURIComponent((req.url ?? "").replace("/api/v1/accounts/", ""));
     if (id === "0.0.500") return void res.writeHead(500).end();
     const body = accounts[id];
@@ -50,5 +59,18 @@ describe("HttpMirrorNode", () => {
 
   it("throws on a mirror node error (Gateway answers 502)", async () => {
     await expect(new HttpMirrorNode(base).getAccountKey("0.0.500")).rejects.toThrow();
+  });
+
+  it("finds HBAR an account received from given senders, following pages", async () => {
+    const m = new HttpMirrorNode(base);
+    expect(await m.receivedHbarFrom("0.0.1", new Set(["0.0.8"]))).toBe(true); // on page 2
+    expect(await m.receivedHbarFrom("0.0.1", new Set(["0.0.7"]))).toBe(false);
+    expect(await m.receivedHbarFrom("0.0.2", new Set(["0.0.8"]))).toBe(false);
+  });
+
+  it("answers true (unproven) past 10 pages of history", async () => {
+    const m = new HttpMirrorNode(base);
+    expect(await m.receivedHbarFrom("0.0.9", new Set(["0.0.8"]))).toBe(true);
+    expect(hits.filter((h) => h.includes("account.id=0.0.9"))).toHaveLength(10);
   });
 });

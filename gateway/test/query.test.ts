@@ -122,7 +122,8 @@ describe("POST /v1/query: paid", () => {
   });
 
   it("runs the Access Check before quoting", async () => {
-    w.deps.ens.set(OWNER, "context402-roles", "{}"); // nobody has a Role; no Published Slices
+    w.deps.ens.set(OWNER, "context402-roles", "{}"); // nobody has a Role…
+    w.deps.chunkService.slices.delete(w.pricing.id); // …and nothing is Published
     const res = await w.call(employee, PATH, ask());
     expect(res.status).toBe(403);
     expect(res.headers["payment-required"]).toBeUndefined();

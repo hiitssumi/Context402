@@ -15,6 +15,8 @@ export interface Roster {
   roles: Map<string, Role>;
   /** Hedera account → Role name. */
   members: Map<HederaAccountId, string>;
+  /** Where the Owner is paid (`context402-payout`); null if unset or the `0.0.0` placeholder. */
+  payout: HederaAccountId | null;
 }
 
 /**
@@ -38,10 +40,12 @@ export function rosterCache(ens: EnsResolver, now: () => number, ttlMs = 60_000,
 }
 
 async function readRoster(ens: EnsResolver, owner: string): Promise<Roster> {
-  const [rolesJson, memberList] = await Promise.all([
+  const [rolesJson, memberList, payoutRecord] = await Promise.all([
     ens.getText(owner, "context402-roles"),
     ens.getText(owner, "context402-members"),
+    ens.getText(owner, "context402-payout"),
   ]);
+  const payout = payoutRecord && isHederaAccount(payoutRecord) && payoutRecord !== "0.0.0" ? payoutRecord : null;
   const roles = parseRoles(rolesJson);
   const labels = (memberList ?? "").split(",").map((l) => l.trim()).filter((l) => /^[a-z0-9-]+$/.test(l)).slice(0, MAX_MEMBERS);
   const entries = await Promise.all(
@@ -54,7 +58,7 @@ async function readRoster(ens: EnsResolver, owner: string): Promise<Roster> {
   for (const [account, role] of entries) {
     if (account && isHederaAccount(account) && role && roles.has(role)) members.set(account, role);
   }
-  return { roles, members };
+  return { roles, members, payout };
 }
 
 /** Parses `{ "<role>": { "tags": [...] } }`; malformed input yields no Roles (everyone is an Outside Agent). */
