@@ -8,7 +8,7 @@ import { commitName, registerName } from "@ensdomains/ensjs/wallet";
 import { createSubname, setRecords } from "@ensdomains/ensjs/wallet/v2";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { erc20Abi, formatEther, formatUnits, isAddressEqual, zeroAddress, type Address } from "viem";
+import { erc20Abi, formatEther, formatUnits, isAddressEqual, parseAbi, zeroAddress, type Address } from "viem";
 import { ENS_ROOT, SEPOLIA_RPC_URL, walletKey } from "../src/config.js";
 import { confirmed, contract, deployResolver, deployUserRegistry, EnsTextReader, publicClientFor, walletClientFor } from "../src/ens.js";
 import { owners, site } from "../src/owners.js";
@@ -16,6 +16,7 @@ import { formatReadBack, readBack } from "../src/read-back.js";
 import { planRecords } from "../src/records.js";
 
 const YEAR = 365 * 24 * 60 * 60;
+const TEST_USDC_MINT = parseAbi(["function mint(address to, uint256 amount)"]);
 /** Roles the wallet keeps on each subname it creates. */
 const NAME_ROLES =
   R.ROLE_SET_RESOLVER | R.ROLE_SET_RESOLVER_ADMIN | R.ROLE_SET_SUBREGISTRY | R.ROLE_SET_SUBREGISTRY_ADMIN | R.ROLE_RENEW | R.ROLE_RENEW_ADMIN | R.ROLE_CAN_TRANSFER_ADMIN;
@@ -61,7 +62,11 @@ if (!rootIsMine) {
   price = base + premium;
   const balance = await pub.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [me] });
   step(`registering ${ENS_ROOT} costs ${formatUnits(price, 6)} USDC; wallet has ${formatUnits(balance, 6)}`);
-  if (balance < price) throw new Error(`wallet needs ${formatUnits(price, 6)} Sepolia USDC (${usdc}) to register ${ENS_ROOT}`);
+  if (balance < price) {
+    // ENS's Sepolia USDC is a test token with an open mint.
+    await confirmed(pub, await wallet.writeContract({ address: usdc, abi: TEST_USDC_MINT, functionName: "mint", args: [me, price - balance] }));
+    step(`minted ${formatUnits(price - balance, 6)} test USDC`);
+  }
 }
 
 // 1. One resolver for every name, and a registry for each name that has children.

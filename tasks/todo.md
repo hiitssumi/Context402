@@ -128,8 +128,8 @@ Seam: Gateway public API (supertest + fakes). No Go change (Slice `sourceUrl` ex
 Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this session, so ensjs 5.4.0's own docs and types were used instead (user OK'd, 2026-12-06).
 
 - [x] ADR-0009: ENSv2 layout (one shared PermissionedResolver, a UserRegistry per name that has children, demo Owner held by the builders' wallet)
-- [ ] `chain/` package: config (`ENS_ROOT` is the only name in config), demo Owner data labelled as demo
-- [ ] Tests first: record planner (root / Owner / Member text records, Roles JSON + Roster checks) and read-back (members found from `context402-members`, problems reported) with a fake reader
-- [ ] Publish script (ensjs v2): deploy resolver + subregistries, commit → wait 60s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
-- [ ] Run on Sepolia — **blocked until the wallet `0x19d5…eDf` holds Sepolia ETH and ~8 USDC (ENS Sepolia USDC `0x240b…14aa`)**
+- [x] `chain/` package: config (`ENS_ROOT` is the only name in config), demo Owner data labelled as demo
+- [x] Tests first: record planner (root / Owner / Member text records, Roles JSON + Roster checks) and read-back (members found from `context402-members`, problems reported) with a fake reader
+- [x] Publish script (ensjs v2): deploy resolver + subregistries, commit → wait 60s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
+- [ ] Run on Sepolia — **blocked until the wallet `0x19d5…eDf` holds Sepolia ETH (test USDC for the ~8 USDC fee is minted by the script)**
 - [ ] Read-back from Sepolia, proof in PR, code-review, simplify, merge, close #3

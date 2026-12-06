@@ -9,6 +9,6 @@
 
 ## Consequences
 
-- Registration is paid in USDC on Sepolia (~8 USDC / year for `context402`), so the wallet needs test USDC as well as ETH.
+- Registration is paid in USDC on Sepolia (~8 USDC / year for `context402`), paid in ENS's Sepolia test USDC, which has an open mint; the publish script mints what it needs, so the wallet only needs Sepolia ETH.
 - Deployed proxy addresses are saved in `chain/deployments/sepolia.json` (public data) so the publish script can be re-run without redeploying.
 - Moving the demo Owner to a separate Owner wallet later is a transfer of `demo.context402.eth` plus a resolver role grant; nothing else changes.
