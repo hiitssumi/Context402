@@ -66,6 +66,11 @@ describe("NotionApi", () => {
     expect(await api.getPage("t", "nope")).toBeNull();
   });
 
+  it("returns null for a malformed page id", async () => {
+    const invalid = async () => Promise.reject(apiError(APIErrorCode.ValidationError, 400));
+    expect(await stub({ pages: { retrieve: invalid, retrieveMarkdown: invalid } }).getPage("t", "x")).toBeNull();
+  });
+
   it("refuses a page whose markdown Notion truncated", async () => {
     const api = stub({
       pages: { retrieve: async () => page("big", "Huge"), retrieveMarkdown: async () => ({ markdown: "x", truncated: true }) },

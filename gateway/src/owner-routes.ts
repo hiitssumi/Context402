@@ -35,7 +35,12 @@ export function ownerRoutes(deps: Deps, now: () => number) {
   async function notionToken(ens: string): Promise<string> {
     const sealed = await deps.chunkService.getNotionToken(ens);
     if (!sealed) throw new ImportError("connect Notion first (PUT /v1/owners/:ens/notion)");
-    return deps.secrets.open(sealed);
+    try {
+      return deps.secrets.open(sealed);
+    } catch {
+      // SECRETS_KEY changed or lost (ADR-0008): the Owner must reconnect.
+      throw new ImportError("stored Notion token is unreadable; reconnect Notion (PUT /v1/owners/:ens/notion)");
+    }
   }
 
   // Paste or PDF import: `text` (text/markdown) or `pdf` (base64) becomes a Slice.
@@ -75,10 +80,10 @@ export function ownerRoutes(deps: Deps, now: () => number) {
   router.put("/v1/owners/:ens/notion", signed, async (req, res) => {
     const ens = await ownedEns(req, res);
     if (!ens) return;
-    const token = req.body?.token;
-    if (!nonEmptyString(token)) return void res.status(400).json({ error: "token required" });
-    await deps.notion.checkToken(token.trim());
-    await deps.chunkService.setNotionToken(ens, deps.secrets.seal(token.trim()));
+    if (!nonEmptyString(req.body?.token)) return void res.status(400).json({ error: "token required" });
+    const token = req.body.token.trim();
+    await deps.notion.checkToken(token);
+    await deps.chunkService.setNotionToken(ens, deps.secrets.seal(token));
     res.status(204).end();
   });
 
@@ -103,26 +108,30 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     ];
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
-    // Fetch every page before storing any, so a bad selection imports nothing.
+    // Fetch every page (one at a time: Notion allows ~3 requests/s) before storing any,
+    // so a bad selection imports nothing. A storage failure part-way (e.g. embeddings 502)
+    // keeps the Slices already stored (there is no rollback).
     const token = await notionToken(ens);
-    const pages = await Promise.all((pageIds as string[]).map((id) => deps.notion.getPage(token, id)));
-    pages.forEach((page, i) => {
-      if (!page) throw new ImportError(`page ${pageIds[i]} is not shared with the Notion integration`);
+    const pages = [];
+    for (const id of pageIds as string[]) {
+      const page = await deps.notion.getPage(token, id);
+      if (!page) throw new ImportError(`page ${id} is not shared with the Notion integration`);
       if (!page.markdown.trim()) throw new ImportError(`page "${page.title}" has no text`);
-    });
+      pages.push(page);
+    }
 
     const slices = [];
     for (const page of pages) {
       slices.push(
         await deps.chunkService.createSlice({
           owner: ens,
-          title: page!.title.trim() || "Untitled",
-          text: page!.markdown,
+          title: page.title,
+          text: page.markdown,
           tags: body.tags ?? [],
           visibility: body.visibility ?? "private",
           source: "notion",
-          sourceUrl: page!.url,
-          sourceUpdatedAt: body.sourceUpdatedAt ?? page!.lastEditedTime,
+          sourceUrl: page.url,
+          sourceUpdatedAt: body.sourceUpdatedAt ?? page.lastEditedTime,
           demo: false,
         }),
       );

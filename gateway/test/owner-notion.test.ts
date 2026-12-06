@@ -158,6 +158,13 @@ describe("POST /v1/owners/:ens/import/notion", () => {
     expect(res.body.error).toMatch(/Onboarding notes.*no text/);
   });
 
+  it("asks the Owner to reconnect when the stored token can't be opened (SECRETS_KEY changed)", async () => {
+    deps.chunkService.notionTokens.set(OWNER_ENS, "v1.AAAA.AAAA.AAAA");
+    const res = await signed("POST", importPath, { pageIds: [policyPage.id] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/reconnect Notion/);
+  });
+
   it("returns 400 when Notion is not connected", async () => {
     const res = await signed("POST", importPath, { pageIds: [policyPage.id] });
     expect(res.status).toBe(400);

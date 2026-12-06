@@ -95,6 +95,6 @@ Seams: Gateway public API (supertest + fakes), Go internal API (CI only: no Go/P
 
 - [ ] ADR-0008: Notion token encrypted by the Gateway (AES-256-GCM, `SECRETS_KEY`), Chunk service stores ciphertext only
 - [ ] Gateway-seam tests: `PUT /v1/owners/:ens/notion` (token checked with Notion, stored sealed, 204, never echoed); `GET /v1/owners/:ens/notion/pages`; `POST /v1/owners/:ens/import/notion` → one Slice per page, `source: "notion"`, `sourceUrl` = page URL, source date = Owner's or page's last edit; 400 no token / bad pageIds / empty page; 403 stranger; no API returns the token
-- [ ] Gateway: `SecretBox` (AES-256-GCM), `Notion` adapter (fake + `@notionhq/client` blocks → markdown), ChunkService owner-token calls
+- [ ] Gateway: `SecretBox` (AES-256-GCM), `Notion` adapter (fake + `@notionhq/client`, page content via Notion's `pages.retrieveMarkdown`), ChunkService owner-token calls
 - [ ] Go: migration 0003 (`slices.source_url`, `owners.notion_token_ciphertext`), `sourceUrl` on Slices, `PUT`/`GET /internal/owners/{ens}/notion-token`; Go-seam tests
 - [ ] code-review, simplify, PR, merge, close #15

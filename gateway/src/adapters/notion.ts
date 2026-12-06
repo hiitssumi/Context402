@@ -37,9 +37,9 @@ export class NotionApi implements Notion {
       if (md.truncated) throw new ImportError(`page "${titleOf(page)}" is too large to import in full`);
       return { ...toNotionPage(page), markdown: md.markdown };
     } catch (err) {
-      if (isNotionClientError(err) && (err.code === APIErrorCode.ObjectNotFound || err.code === APIErrorCode.RestrictedResource)) {
-        return null;
-      }
+      // Unknown, unshared, or malformed page id: the integration cannot see that page.
+      const unseen = [APIErrorCode.ObjectNotFound, APIErrorCode.RestrictedResource, APIErrorCode.ValidationError];
+      if (isNotionClientError(err) && unseen.includes(err.code as APIErrorCode)) return null;
       throw err;
     }
   }
