@@ -2,12 +2,13 @@ import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { loadConfig } from "./config.js";
+import { verifyAccountKey } from "./account.js";
+import { hashscanTransactionUrl, loadConfig } from "./config.js";
 import { discoverGatewayBase } from "./discovery.js";
 import { sepoliaEnsText } from "./ens.js";
-import { getReceipt, listSlices, queryContext, ToolError, type GatewayContext } from "./gateway.js";
+import { getReceipt, listSlices, queryContext, type GatewayContext } from "./gateway.js";
 import { x402HederaPayer } from "./payer.js";
-import { hederaRequestSigner } from "./signer.js";
+import { hederaRequestSigner, publicKeyRaw } from "./signer.js";
 
 /** The MCP surface. Marketable name first, when-to-use second. */
 export function createServer(ctx: GatewayContext): McpServer {
@@ -32,7 +33,7 @@ export function createServer(ctx: GatewayContext): McpServer {
         "Ask a question over the Owner's context. Signs the request with the Budget Wallet and, if the Gateway asks for payment, pays the x402 Capped Quote from that wallet (refused above MAX_QUOTE_HBAR). Returns the answer, citations, Steps, charge, Refund, payout and the public Receipt link.",
       inputSchema: {
         question: z.string().min(1).describe("The question to answer from the Owner's context."),
-        maxSteps: z.number().int().min(1).max(20).optional().describe("Most Steps the query may take (1..20). The Capped Quote is maxSteps × 0.05 ℏ; the Gateway defaults to 10."),
+        maxSteps: z.number().int().min(1).max(20).optional().describe("Most Steps the query may take (1..20, default 10). The Gateway quotes the price before charging."),
       },
     },
     ({ question, maxSteps }) => run(() => queryContext(ctx, { question, maxSteps })),
@@ -60,22 +61,28 @@ async function run(work: () => Promise<unknown>) {
   try {
     return { content: [{ type: "text" as const, text: JSON.stringify(await work(), null, 2) }] };
   } catch (error) {
-    const text = error instanceof ToolError || error instanceof Error ? error.message : String(error);
-    return { isError: true, content: [{ type: "text" as const, text }] };
+    return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }] };
   }
 }
 
 export async function main(): Promise<void> {
   const config = loadConfig();
+  await verifyAccountKey({
+    account: config.account,
+    publicKeyRaw: publicKeyRaw(config.privateKeyDer),
+    mirrorUrl: config.mirrorUrl,
+    fetch,
+  });
   const baseUrl = await discoverGatewayBase(config.owner, sepoliaEnsText(config.sepoliaRpcUrl), config.gatewayUrl);
   const ctx: GatewayContext = {
     baseUrl,
     owner: config.owner,
     signer: hederaRequestSigner(config.account, config.privateKeyDer, Date.now),
-    payer: x402HederaPayer(config.account, config.privateKeyDer),
+    payer: x402HederaPayer({ account: config.account, privateKeyDer: config.privateKeyDer, maxQuoteTinybars: config.maxQuoteTinybars }),
     fetch,
     maxQuoteTinybars: config.maxQuoteTinybars,
     mirrorUrl: config.mirrorUrl,
+    hashscanBaseUrl: hashscanTransactionUrl(config.hashscanNetwork),
   };
   await createServer(ctx).connect(new StdioServerTransport());
 }

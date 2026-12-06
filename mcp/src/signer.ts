@@ -19,3 +19,8 @@ export function hederaRequestSigner(account: string, privateKeyDer: string, now:
     },
   };
 }
+
+/** The configured key's public key in the mirror node's raw hex form (for the startup account check). */
+export function publicKeyRaw(privateKeyDer: string): string {
+  return PrivateKey.fromStringDer(privateKeyDer).publicKey.toStringRaw();
+}

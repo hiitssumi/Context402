@@ -66,8 +66,9 @@ Or add the same `mcpServers` object to `.mcp.json` in a project.
 | `HEDERA_PRIVATE_KEY` | yes | The Budget Wallet's DER-encoded private key. Keep it in the MCP client's env, never in this repository. |
 | `SEPOLIA_RPC_URL` | no | Sepolia RPC endpoint for the ENS lookup (a public default is used if unset). |
 | `MIRROR_NODE_URL` | no | Mirror node API, default `https://testnet.mirrornode.hedera.com/api/v1`. |
+| `HASHSCAN_NETWORK` | no | HashScan network for transaction links, default `testnet`. |
 | `MAX_QUOTE_HBAR` | no | Hard ceiling per Capped Quote in HBAR, default `1`. |
-| `GATEWAY_URL` | no | Local-development override for the discovered Gateway origin. Unset in normal use. |
+| `GATEWAY_URL` | no | Local-development override for the discovered Gateway origin. Must be `https` unless it is `localhost`/`127.0.0.1`. Unset in normal use. |
 
 ## Run directly
 

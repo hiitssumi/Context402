@@ -17,6 +17,10 @@ describe("discoverGatewayBase", () => {
     await expect(discoverGatewayBase("demo.context402.eth", async () => null)).rejects.toThrow(/agent-endpoint\[mcp\]/);
   });
 
+  it("refuses an ENS-derived endpoint that is not https", async () => {
+    await expect(discoverGatewayBase("demo.context402.eth", async () => "http://gateway.example")).rejects.toThrow(/https/);
+  });
+
   it("uses GATEWAY_URL as a local-dev override without an ENS lookup", async () => {
     let looked = false;
     const base = await discoverGatewayBase(
@@ -29,5 +33,10 @@ describe("discoverGatewayBase", () => {
     );
     expect(base).toBe("http://127.0.0.1:4021");
     expect(looked).toBe(false);
+  });
+
+  it("allows http on localhost only for the GATEWAY_URL override", async () => {
+    expect(await discoverGatewayBase("demo.context402.eth", async () => null, "http://localhost:4021")).toBe("http://localhost:4021");
+    await expect(discoverGatewayBase("demo.context402.eth", async () => null, "http://gateway.example")).rejects.toThrow(/https/);
   });
 });

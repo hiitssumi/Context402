@@ -63,7 +63,10 @@ export interface TestContext {
 }
 
 /** A Gateway context for a Budget Wallet we generate in the test (no key is ever stored in a file). */
-export function testContext(baseUrl: string, opts: { maxQuoteTinybars?: bigint; mirrorUrl?: string } = {}): TestContext {
+export function testContext(
+  baseUrl: string,
+  opts: { maxQuoteTinybars?: bigint; mirrorUrl?: string; hashscanBaseUrl?: string; fetch?: typeof fetch; retryDelayMs?: number } = {},
+): TestContext {
   const key = PrivateKey.generateED25519();
   const account = "0.0.5005";
   const payments: Record<string, string>[] = [];
@@ -71,10 +74,10 @@ export function testContext(baseUrl: string, opts: { maxQuoteTinybars?: bigint; 
   const payer: Payer = {
     quote: (response) => {
       quoted.push(response);
-      const accepts = (response.body as { accepts?: { amount: string; payTo: string }[] }).accepts ?? [];
+      const accepts = (response.body as { accepts?: { amount: string; extra?: { quoteId?: string } }[] }).accepts ?? [];
       const accepted = accepts[0];
       if (!accepted) throw new Error("no quote");
-      return { amountTinybars: BigInt(accepted.amount), payTo: accepted.payTo };
+      return { amountTinybars: BigInt(accepted.amount), quoteId: accepted.extra?.quoteId };
     },
     payment: async () => {
       const headers = { "payment-signature": "stub-paid" };
@@ -93,9 +96,11 @@ export function testContext(baseUrl: string, opts: { maxQuoteTinybars?: bigint; 
       owner: "demo.context402.eth",
       signer: hederaRequestSigner(account, key.toStringDer(), () => 1_800_000_000_000),
       payer,
-      fetch,
+      fetch: opts.fetch ?? fetch,
       maxQuoteTinybars: opts.maxQuoteTinybars ?? 100_000_000n,
       mirrorUrl: opts.mirrorUrl ?? baseUrl,
+      hashscanBaseUrl: opts.hashscanBaseUrl ?? "https://hashscan.io/testnet/transaction",
+      retryDelayMs: opts.retryDelayMs ?? 150,
     },
   };
 }
