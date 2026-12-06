@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseRoles, planRecords, type OwnerSpec, type SiteSpec } from "../src/records.js";
+import { parseRoles, planRecords, type OwnerSpec, type RootSpec } from "../src/records.js";
 
-const site: SiteSpec = {
+const site: RootSpec = {
   agentContext: "Context402: pay-per-query context for agents.",
   endpoints: { web: "https://context402.example/web", mcp: "https://context402.example/mcp" },
 };

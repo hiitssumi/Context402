@@ -130,6 +130,6 @@ Seam: the `chain/` scripts (no Gateway route). Context7 isn't available in this 
 - [x] ADR-0009: ENSv2 layout (one shared PermissionedResolver, a UserRegistry per name that has children, demo Owner held by the builders' wallet)
 - [x] `chain/` package: config (`ENS_ROOT` is the only name in config), demo Owner data labelled as demo
 - [x] Tests first: record planner (root / Owner / Member text records, Roles JSON + Roster checks) and read-back (members found from `context402-members`, problems reported) with a fake reader
-- [x] Publish script (ensjs v2): deploy resolver + subregistries, commit → wait 60s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
+- [x] Publish script (ensjs v2): deploy resolver + subregistries, mint test USDC → commit → wait 65s → approve USDC → register, create subnames, set records. Re-runnable (deploy addresses saved in `chain/deployments/sepolia.json`)
 - [ ] Run on Sepolia — **blocked until the wallet `0x19d5…eDf` holds Sepolia ETH (test USDC for the ~8 USDC fee is minted by the script)**
 - [ ] Read-back from Sepolia, proof in PR, code-review, simplify, merge, close #3

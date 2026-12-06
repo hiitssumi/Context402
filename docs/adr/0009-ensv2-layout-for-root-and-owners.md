@@ -12,3 +12,6 @@
 - Registration costs ~8 USDC / year for `context402`, paid in ENS's Sepolia test USDC. That token has an open mint, so the publish script mints what it needs and the wallet only needs Sepolia ETH.
 - Deployed proxy addresses are saved in `chain/deployments/sepolia.json` (public data) so the publish script can be re-run without redeploying.
 - Moving the demo Owner to a separate Owner wallet later is a transfer of `demo.context402.eth` plus a resolver role grant; nothing else changes.
+- Besides the plan's keys, a demo Owner and its Members carry a `description` text record ("Demo data: …"), so anyone resolving them sees the data is made up.
+- The chain scripts read `ENS_ROOT` (the only name in config), `SEPOLIA_RPC_URL`, `SEPOLIA_PRIVATE_KEY` or `SEPOLIA_KEY_FILE`, `PUBLIC_BASE_URL` (same as the Gateway's) and `DEMO_*_ACCOUNT`; Hedera accounts default to the placeholder `0.0.0`, which read-back lists until replaced.
+- A re-run of publish skips any Owner name another wallet now holds: once transferred, its records are the Owner's.

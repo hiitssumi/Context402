@@ -15,8 +15,8 @@ export interface Endpoints {
   mcp: string;
 }
 
-/** The records on the root name. */
-export interface SiteSpec {
+/** The records on the root name, describing Context402 itself. */
+export interface RootSpec {
   agentContext: string;
   endpoints: Endpoints;
 }
@@ -45,20 +45,26 @@ export interface NameRecords {
 }
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-export const HEDERA_ACCOUNT = /^\d+\.\d+\.\d+$/;
+const HEDERA_ACCOUNT = /^\d+\.\d+\.\d+$/;
+/** Stands in for a Hedera account that doesn't exist yet; read-back lists where it is still published. */
+export const PLACEHOLDER_ACCOUNT = "0.0.0";
+
+export const isHederaAccount = (s: string) => HEDERA_ACCOUNT.test(s);
+export const ownerName = (root: string, ownerLabel: string) => `${ownerLabel}.${root}`;
+export const memberName = (owner: string, memberLabel: string) => `${memberLabel}.${owner}`;
 const DEMO_DESCRIPTION = "Demo data: a made-up Owner for the Context402 demo, not a real organization.";
 
 /** Every name and text record to publish under `root`, root first, each Owner followed by its Members. */
-export function planRecords(root: string, site: SiteSpec, owners: OwnerSpec[]): NameRecords[] {
+export function planRecords(root: string, rootSpec: RootSpec, owners: OwnerSpec[]): NameRecords[] {
   const out: NameRecords[] = [
-    { name: root, texts: { "agent-context": site.agentContext, ...endpointTexts(site.endpoints) } },
+    { name: root, texts: { "agent-context": rootSpec.agentContext, ...endpointTexts(rootSpec.endpoints) } },
   ];
   for (const owner of owners) {
     checkOwner(owner);
-    const ownerName = `${owner.label}.${root}`;
+    const owned = ownerName(root, owner.label);
     const demo: Record<string, string> = owner.demo ? { description: DEMO_DESCRIPTION } : {};
     out.push({
-      name: ownerName,
+      name: owned,
       texts: {
         "agent-context": owner.agentContext,
         ...endpointTexts(owner.endpoints),
@@ -69,7 +75,7 @@ export function planRecords(root: string, site: SiteSpec, owners: OwnerSpec[]): 
       },
     });
     for (const m of owner.members) {
-      out.push({ name: `${m.label}.${ownerName}`, texts: { "hedera-account": m.hederaAccount, "context402-role": m.role, ...demo } });
+      out.push({ name: memberName(owned, m.label), texts: { "hedera-account": m.hederaAccount, "context402-role": m.role, ...demo } });
     }
   }
   return out;
@@ -84,21 +90,24 @@ function checkOwner(owner: OwnerSpec) {
     throw new Error(`Owner ${owner.label}: ${why}`);
   };
   if (!LABEL.test(owner.label)) fail("label must be lowercase letters, digits and hyphens");
-  if (!HEDERA_ACCOUNT.test(owner.payout)) fail(`payout ${owner.payout} is not a Hedera account (0.0.n)`);
-  parseRoles(JSON.stringify(owner.roles));
+  if (!isHederaAccount(owner.payout)) fail(`payout ${owner.payout} is not a Hedera account (0.0.n)`);
+  checkRoles(owner.roles);
   const seen = new Set<string>();
   for (const m of owner.members) {
     if (!LABEL.test(m.label)) fail(`Member label ${m.label} must be lowercase letters, digits and hyphens`);
     if (seen.has(m.label)) fail(`Member ${m.label} is listed twice`);
     seen.add(m.label);
-    if (!HEDERA_ACCOUNT.test(m.hederaAccount)) fail(`Member ${m.label}'s account ${m.hederaAccount} is not a Hedera account`);
+    if (!isHederaAccount(m.hederaAccount)) fail(`Member ${m.label}'s account ${m.hederaAccount} is not a Hedera account`);
     if (!Object.hasOwn(owner.roles, m.role)) fail(`Member ${m.label} has Role ${m.role}, which is not defined`);
   }
 }
 
 /** Parses a `context402-roles` record, throwing if it isn't a non-empty Role map. */
 export function parseRoles(json: string): Roles {
-  const roles: unknown = JSON.parse(json);
+  return checkRoles(JSON.parse(json));
+}
+
+function checkRoles(roles: unknown): Roles {
   if (!roles || typeof roles !== "object" || Array.isArray(roles) || Object.keys(roles).length === 0) {
     throw new Error("Roles must be a non-empty JSON object");
   }

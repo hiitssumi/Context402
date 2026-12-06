@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatReadBack, readBack, type TextReader } from "../src/read-back.js";
-import { planRecords, type OwnerSpec, type SiteSpec } from "../src/records.js";
+import { planRecords, type OwnerSpec, type RootSpec } from "../src/records.js";
 
-const site: SiteSpec = {
+const site: RootSpec = {
   agentContext: "Context402",
   endpoints: { web: "https://context402.example/web", mcp: "https://context402.example/mcp" },
 };
@@ -63,6 +63,14 @@ describe("readBack", () => {
   it("reports an Owner name that has no records at all", async () => {
     const out = await readBack(fakeReader(published()).reader, "context402.eth", ["ghost"]);
     expect(out.problems).toContain("ghost.context402.eth: agent-context is not set");
+  });
+
+  it("lists accounts still holding the placeholder, without calling them problems", async () => {
+    const records = published([{ ...demo, payout: "0.0.0", members: [{ ...demo.members[0], hederaAccount: "0.0.0" }, demo.members[1]] }]);
+    const out = await readBack(fakeReader(records).reader, "context402.eth", ["demo"]);
+    expect(out.problems).toEqual([]);
+    expect(out.placeholders).toEqual(["demo.context402.eth: context402-payout", "employee.demo.context402.eth: hedera-account"]);
+    expect(formatReadBack(out)).toContain("Placeholder accounts (0.0.0), not created yet:\n  demo.context402.eth: context402-payout");
   });
 });
 

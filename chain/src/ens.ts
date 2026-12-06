@@ -49,7 +49,7 @@ export class EnsTextReader implements TextReader {
   }
 }
 
-/** Sends a write and waits for it; throws if it reverted. */
+/** Waits for a sent transaction; throws if it reverted. */
 export async function confirmed(pub: PublicEnsClient, hash: Hash) {
   const receipt = await pub.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
