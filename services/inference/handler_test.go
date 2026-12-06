@@ -12,7 +12,7 @@ import (
 const secret = "test-secret"
 
 func TestHealthOK(t *testing.T) {
-	srv := httptest.NewServer(inference.NewHandler(secret))
+	srv := httptest.NewServer(inference.NewHandler(secret, nil))
 	defer srv.Close()
 
 	res, err := http.Get(srv.URL + "/health")
@@ -26,7 +26,7 @@ func TestHealthOK(t *testing.T) {
 }
 
 func TestStepSharedSecretGuard(t *testing.T) {
-	srv := httptest.NewServer(inference.NewHandler(secret))
+	srv := httptest.NewServer(inference.NewHandler(secret, nil))
 	defer srv.Close()
 
 	tests := []struct {
@@ -35,7 +35,7 @@ func TestStepSharedSecretGuard(t *testing.T) {
 	}{
 		{"missing", "", http.StatusUnauthorized},
 		{"wrong", "nope", http.StatusUnauthorized},
-		{"right reaches stub", secret, http.StatusNotImplemented},
+		{"right reaches handler", secret, http.StatusBadRequest},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

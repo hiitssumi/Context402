@@ -62,9 +62,18 @@ export interface ChunkService {
   search(sliceIds: string[], query: string, k: number): Promise<ChunkHit[]>;
 }
 
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+/** Assistant turns may carry toolCalls; tool turns answer one by toolCallId. */
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
 }
 
 export interface ToolSpec {
@@ -75,12 +84,13 @@ export interface ToolSpec {
 
 export type StepResult =
   | { message: string }
-  | { toolCall: { name: string; arguments: Record<string, unknown> } };
+  | { toolCall: ToolCall };
 
 /** Go Inference service (internal HTTP). */
 export interface InferenceService {
   health(): Promise<boolean>;
-  step(messages: ChatMessage[], tools: ToolSpec[]): Promise<StepResult>;
+  /** One model Step; sessionId identifies the Query (OpenCode Go session, ADR-0007). */
+  step(sessionId: string, messages: ChatMessage[], tools: ToolSpec[]): Promise<StepResult>;
 }
 
 export interface Deps {
