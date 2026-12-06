@@ -1,7 +1,7 @@
 import { Router, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
-import type { Deps, NewSlice, SliceUpdate } from "./adapters/types.js";
+import type { Deps, NewSlice, SliceSource, SliceUpdate } from "./adapters/types.js";
 import { extractPdfText, PdfError } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
 
@@ -34,13 +34,14 @@ export function ownerRoutes(deps: Deps, now: () => number) {
       ...(nonEmptyString(body.title) ? [] : ["title required"]),
       ...((body.text === undefined) !== (body.pdf === undefined) ? [] : ["send exactly one of text or pdf"]),
       ...(body.text === undefined || nonEmptyString(body.text) ? [] : ["text must be a non-empty string"]),
-      ...(body.pdf === undefined || nonEmptyString(body.pdf) ? [] : ["pdf must be a non-empty base64 string"]),
+      ...(body.pdf === undefined || nonEmptyString(body.pdf) ? [] : ["pdf must be a non-empty string"]),
       ...(body.demo === undefined || typeof body.demo === "boolean" ? [] : ["demo must be boolean"]),
     ];
     if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
 
+    const source: SliceSource = body.pdf === undefined ? "paste" : "pdf";
     let text: string = body.text;
-    if (body.pdf !== undefined) {
+    if (source === "pdf") {
       try {
         text = await extractPdfText(body.pdf);
       } catch (err) {
@@ -55,7 +56,7 @@ export function ownerRoutes(deps: Deps, now: () => number) {
       text,
       tags: body.tags ?? [],
       visibility: body.visibility ?? "private",
-      source: body.pdf === undefined ? "paste" : "pdf",
+      source,
       sourceUpdatedAt: body.sourceUpdatedAt ?? null,
       demo: body.demo ?? false,
     };

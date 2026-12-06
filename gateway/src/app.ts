@@ -34,6 +34,9 @@ export function createApp(deps: Deps, { now = Date.now }: AppOptions = {}) {
   // Pass through Go-service statuses the caller should see: bad input (400) and
   // an unavailable upstream provider (502). Anything else is our 500.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if ((err as { type?: string }).type === "entity.too.large") {
+      return void res.status(413).json({ error: "request body too large (5mb limit, about 3.7MB of PDF)" });
+    }
     if (err instanceof InternalHttpError && (err.status === 400 || err.status === 502)) {
       return void res.status(err.status).json({ error: err.detail });
     }

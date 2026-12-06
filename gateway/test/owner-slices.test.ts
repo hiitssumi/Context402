@@ -1,3 +1,4 @@
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import request from "supertest";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -5,7 +6,6 @@ import { createApp } from "../src/app.js";
 import { fakeDeps } from "../src/adapters/fakes.js";
 import { InternalHttpError } from "../src/adapters/internal-http.js";
 import { canonicalRequest } from "../src/signing.js";
-import { PDFDocument, StandardFonts } from "pdf-lib";
 
 const OWNER_ENS = "demo.context402.eth";
 const NOW = 1_765_000_000; // fixed clock, unix seconds
@@ -242,6 +242,19 @@ describe("POST /v1/owners/:ens/slices (PDF import)", () => {
     expect((await signed("POST", path, { ...meta, pdf: "not base64!!" })).status).toBe(400);
     expect((await signed("POST", path, { ...meta, pdf, text: "hello" })).body.error).toMatch(/exactly one of text or pdf/);
     expect((await signed("POST", path, meta)).body.error).toMatch(/exactly one of text or pdf/);
+  });
+
+  it("accepts line-wrapped base64 and a PDF header after leading bytes", async () => {
+    const bytes = Buffer.concat([Buffer.from("\n\n"), Buffer.from(await makePdf([["Wrapped text."]]), "base64")]);
+    const pdf = bytes.toString("base64").replace(/.{76}/g, "$&\n");
+    const res = await signed("POST", path, { ...meta, pdf });
+    expect(res.status).toBe(201);
+  });
+
+  it("rejects a body over the size limit with a JSON 413", async () => {
+    const res = await request(app).post(path).set("content-type", "application/json").send(JSON.stringify({ pdf: "A".repeat(6_000_000) }));
+    expect(res.status).toBe(413);
+    expect(res.body.error).toMatch(/too large/);
   });
 
   it("does not index anything for a rejected PDF", async () => {
