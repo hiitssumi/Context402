@@ -8,3 +8,4 @@
 - Read provider terms before wiring a subscription API into a product backend; when terms block it, ask the provider (user did: OpenCode approved Go for this backend, 2026-12-06). Go chat needs a real per-Query `x-opencode-session`.
 - pdfjs (unpdf) detaches the ArrayBuffer it is given and rejects Buffer: pass `new Uint8Array(buf)` (a copy), never a view on a pooled Node Buffer.
 - No Go or Postgres on this machine (and installs are limited to skills): push early and let CI's gofmt/vet/race tests check Go changes.
+- ensjs v2 on Sepolia: the `ensRegistry` contract is the .eth registry (holds 2LDs like `context402`), not a root above `eth`; read a name's subregistry from its parent registry with `getNameRegistryAddress`.

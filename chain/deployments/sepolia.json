@@ -1,0 +1,7 @@
+{
+  "registries": {
+    "context402.eth": "0xC6c23760873762073dABa3Dd5E3d8846f7DBe8A7",
+    "demo.context402.eth": "0x75c6F44260D61F513203e64BD3D8fA5c037fD5C3"
+  },
+  "resolver": "0x0e3223253Aa0A55755324bD7A41565eC2B0b38b0"
+}
