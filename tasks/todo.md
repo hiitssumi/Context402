@@ -111,7 +111,14 @@ Seams: Gateway public API (supertest + fakes), Go internal API (CI only: no Go/P
 
 Seam: Gateway public API (supertest + fakes). No Go change (Slice `sourceUrl` exists since #15).
 
-- [ ] Gateway-seam tests: `POST /v1/owners/:ens/import/drive` `{link, title?, tags?, visibility?, sourceUpdatedAt?}` → Doc / text / PDF become one Slice (`source: "drive"`, `sourceUrl` = link); private link, unsupported type, bad link, empty file → 400; 403 stranger
-- [ ] Real `Drive` adapter: file id from the link only (no arbitrary URLs fetched); Docs → `export?format=txt`, files → `uc?export=download`; login redirect / HTML instead of file → "link is not shared with anyone with the link"; 10MB cap. Unit tests with stubbed fetch
-- [ ] `extractPdfText` split so PDF bytes (not just base64) can be extracted
-- [ ] code-review, simplify, PR, merge, close #16
+- [x] Gateway-seam tests: `POST /v1/owners/:ens/import/drive` `{link, title?, tags?, visibility?, sourceUpdatedAt?}` → Doc / text / PDF become one Slice (`source: "drive"`, `sourceUrl` = link); private link, unsupported type, bad link, empty file → 400; 403 stranger
+- [x] Real `Drive` adapter: file id from the link only (no arbitrary URLs fetched); Docs → `export?format=txt`, files → `uc?export=download`; login redirect / HTML instead of file → "link is not shared with anyone with the link"; 10MB cap. Unit tests with stubbed fetch
+- [x] `extractPdfText` split so PDF bytes (not just base64) can be extracted
+- [x] code-review, simplify, PR, merge, close #16
+
+### Review (#16)
+- Both ACs met: anyone-with-link Google Docs (exported as text, BOM stripped), text files and PDFs become one Slice (`source: "drive"`, canonical `sourceUrl`); private links → 400 "not shared with anyone with the link". Gateway: 72 tests (18 new).
+- SSRF: only Google URLs built from the file id are fetched; redirects are followed by hand and every hop must stay on `*.google.com` / `*.googleusercontent.com` (sign-in redirect = private).
+- Review fixes: streamed 10MB cap (no content-length needed), native Doc via drive.google.com link falls back to export, virus-scan page → own message, octet-stream → type from extension, `/document/u/0/d/` links, canonical sourceUrl, `content-disposition` package for file names, bodies cancelled on every path.
+- Live: real Google answers for missing/private files and Docs are reported as "not shared". Not live-tested with a public file (no known public link here).
+- Skipped: export-first order for Drive links (uploaded files are the common case), charset-aware decoding (UTF-8 assumed).

@@ -1,5 +1,6 @@
 // Real Drive adapter: downloads files shared with anyone with the link. No OAuth.
 // Only Google URLs built from the link's file id are fetched, never the link itself.
+import { parse as parseContentDisposition } from "content-disposition";
 import { ImportError } from "../import-error.js";
 import type { Drive, DriveFile } from "./types.js";
 
@@ -47,82 +48,86 @@ export function parseDriveLink(link: string): DriveTarget {
 
 const docExportUrl = (id: string) => `https://docs.google.com/document/d/${id}/export?format=txt`;
 const fileDownloadUrl = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`;
+const MAX_REDIRECTS = 5;
+
+/** Drive answered with a web page instead of the file. */
+type WebPage = { webPage: "virus-scan" | "other" };
 
 export class GoogleDrive implements Drive {
   constructor(private fetchFn: typeof fetch = fetch) {}
 
   async fetchFile(link: string): Promise<DriveFile> {
     const target = parseDriveLink(link);
+    if (target.googleDoc) return fileOrFail(await this.download(docExportUrl(target.id), target, true));
+
+    const file = await this.download(fileDownloadUrl(target.id), target, false);
+    if (!("webPage" in file)) return file;
+    if (file.webPage === "other") {
+      // A native Google Doc shared by a drive.google.com link can't be downloaded, only exported.
+      const doc = await this.download(docExportUrl(target.id), target, true).catch(() => null);
+      if (doc && !("webPage" in doc)) return doc;
+    }
+    return fileOrFail(file);
+  }
+
+  private async download(url: string, target: DriveTarget, asDoc: boolean): Promise<DriveFile | WebPage> {
+    const res = await this.get(url);
     try {
-      if (target.googleDoc) return await this.download(docExportUrl(target.id), target, true);
-      try {
-        return await this.download(fileDownloadUrl(target.id), target, false);
-      } catch (err) {
-        // A native Google Doc shared by a drive.google.com link can't be downloaded, only exported.
-        if (!(err instanceof WebPageError)) throw err;
-        return await this.download(docExportUrl(target.id), target, true).catch(() => Promise.reject(err));
+      if ([401, 403, 404].includes(res.status)) throw new ImportError(NOT_SHARED);
+      if (!res.ok) throw new Error(`Drive download ${url} → ${res.status}`);
+      let name = (res.headers.get("content-disposition") && attachmentName(res.headers.get("content-disposition")!)) || "Drive file";
+      name = (asDoc ? name.replace(/\.txt$/i, "") : name).slice(0, 200);
+      let mimeType = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
+      if (mimeType === "text/html") {
+        // Files too large for Drive's virus scan get a confirmation page we do not click through.
+        const page = await readCapped(res, 64 * 1024, { truncate: true });
+        return { webPage: /virus/i.test(page.toString("utf8")) ? "virus-scan" : "other" };
       }
-    } catch (err) {
-      throw err instanceof WebPageError ? err.asImportError() : err;
+      if (mimeType === "application/octet-stream") mimeType = BY_EXTENSION[name.split(".").pop()?.toLowerCase() ?? ""] ?? mimeType;
+      return { name, mimeType, bytes: await readCapped(res, MAX_DRIVE_BYTES), url: target.canonical };
+    } finally {
+      await res.body?.cancel().catch(() => {}); // no-op once fully read
     }
   }
 
-  private async download(url: string, target: DriveTarget, googleDoc: boolean): Promise<DriveFile> {
-    const res = await this.fetchFn(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
-    const finalHost = new URL(res.url || url).hostname;
-    if ([401, 403, 404].includes(res.status) || finalHost === "accounts.google.com") throw new ImportError(NOT_SHARED);
-    if (!finalHost.endsWith(".google.com") && !finalHost.endsWith(".googleusercontent.com")) {
-      throw new Error(`Drive download redirected off Google: ${finalHost}`);
+  /** GET following redirects only to Google hosts; a sign-in redirect means the file is private. */
+  private async get(url: string): Promise<Response> {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const res = await this.fetchFn(url, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+      const location = res.headers.get("location");
+      if (res.status < 300 || res.status >= 400 || !location) return res;
+      await res.body?.cancel().catch(() => {});
+      const next = new URL(location, url);
+      if (next.hostname === "accounts.google.com") throw new ImportError(NOT_SHARED);
+      if (next.protocol !== "https:" || !(next.hostname.endsWith(".google.com") || next.hostname.endsWith(".googleusercontent.com"))) {
+        throw new Error(`Drive download redirected off Google: ${next.hostname}`);
+      }
+      url = next.href;
     }
-    if (!res.ok) throw new Error(`Drive download ${url} → ${res.status}`);
-
-    const name = (filename(res.headers.get("content-disposition")) ?? "Drive file").slice(0, 200);
-    let mimeType = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim().toLowerCase();
-    if (mimeType === "text/html") throw new WebPageError(await peek(res, 64 * 1024));
-    if (mimeType === "application/octet-stream") mimeType = BY_EXTENSION[name.split(".").pop()?.toLowerCase() ?? ""] ?? mimeType;
-
-    const bytes = await readCapped(res, MAX_DRIVE_BYTES);
-    return { name: googleDoc ? name.replace(/\.txt$/i, "") : name, mimeType, bytes, url: target.canonical };
+    throw new Error("Drive download: too many redirects");
   }
 }
 
-/** Drive answered with a web page instead of the file. */
-class WebPageError extends Error {
-  constructor(private page: Buffer) {
-    super("Drive returned a web page instead of the file");
-  }
-
-  asImportError(): ImportError {
-    // Files too large for Drive's virus scan get a confirmation page we do not click through.
-    if (/virus/i.test(this.page.toString("utf8"))) return new ImportError("Drive file is too large for Drive's virus scan to download");
-    return new ImportError(`${NOT_SHARED}; Drive returned a web page instead of the file`);
-  }
+function fileOrFail(file: DriveFile | WebPage): DriveFile {
+  if (!("webPage" in file)) return file;
+  if (file.webPage === "virus-scan") throw new ImportError("Drive file is too large for Drive's virus scan to download");
+  throw new ImportError(`${NOT_SHARED}; Drive returned a web page instead of the file`);
 }
 
-/** Reads the body, refusing more than `max` bytes even without a content-length. */
-async function readCapped(res: Response, max: number): Promise<Buffer> {
-  if (!res.body) return Buffer.alloc(0);
-  if (Number(res.headers.get("content-length") ?? 0) > max) {
-    await res.body.cancel();
-    throw tooLarge();
-  }
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of res.body) {
-    size += chunk.byteLength;
-    if (size > max) throw tooLarge(); // leaving the loop cancels the stream
-    parts.push(Buffer.from(chunk));
-  }
-  return Buffer.concat(parts);
-}
-
-/** The first ~`n` bytes of the body; the rest is dropped. */
-async function peek(res: Response, n: number): Promise<Buffer> {
-  const parts: Buffer[] = [];
+/**
+ * Reads the body, refusing more than `max` bytes even without a content-length;
+ * with `truncate`, returns the first ~`max` bytes instead.
+ */
+async function readCapped(res: Response, max: number, { truncate = false } = {}): Promise<Buffer> {
+  if (!truncate && Number(res.headers.get("content-length") ?? 0) > max) throw tooLarge();
+  const parts: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of res.body ?? []) {
-    parts.push(Buffer.from(chunk));
-    if ((size += chunk.byteLength) >= n) break;
+    parts.push(chunk);
+    if ((size += chunk.byteLength) > max) {
+      if (truncate) break;
+      throw tooLarge(); // leaving the loop cancels the stream
+    }
   }
   return Buffer.concat(parts);
 }
@@ -131,16 +136,11 @@ function tooLarge() {
   return new ImportError(`Drive file is larger than ${MAX_DRIVE_BYTES / 1024 / 1024}MB`);
 }
 
-/** File name from a Content-Disposition header (RFC 6266 `filename*` preferred). */
-function filename(header: string | null): string | null {
-  if (!header) return null;
-  const star = header.match(/filename\*\s*=\s*utf-8''([^;]+)/i);
-  if (star) {
-    try {
-      return decodeURIComponent(star[1].trim());
-    } catch {
-      // fall through to the plain filename
-    }
+/** File name from a Content-Disposition header, or null if it can't be parsed. */
+function attachmentName(header: string): string | null {
+  try {
+    return parseContentDisposition(header).parameters.filename ?? null;
+  } catch {
+    return null;
   }
-  return header.match(/filename\s*=\s*"([^"]+)"/)?.[1] ?? header.match(/filename\s*=\s*([^;]+)/)?.[1]?.trim() ?? null;
 }

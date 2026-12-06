@@ -13,7 +13,7 @@ interface Reply {
   body?: string | Buffer | ReadableStream;
   status?: number;
   headers?: Record<string, string>;
-  url?: string; // final URL after redirects
+  redirect?: string; // answer 302 to this Location
 }
 
 /** A fetch stub answering each requested URL from `replies` (default: 404). */
@@ -22,10 +22,9 @@ function driveWith(replies: Record<string, Reply>) {
   const fetchFn = (async (url: string) => {
     calls.push(url);
     const r = replies[url] ?? { status: 404 };
+    if (r.redirect) return new Response(null, { status: 302, headers: { location: r.redirect } });
     const body = typeof r.body === "string" || r.body instanceof ReadableStream ? r.body : r.body && new Uint8Array(r.body);
-    const res = new Response(body ?? null, { status: r.status ?? 200, headers: r.headers });
-    Object.defineProperty(res, "url", { value: r.url ?? url });
-    return res;
+    return new Response(body ?? null, { status: r.status ?? 200, headers: r.headers });
   }) as unknown as typeof fetch;
   return { drive: new GoogleDrive(fetchFn), calls };
 }
@@ -70,15 +69,16 @@ describe("parseDriveLink", () => {
 
 describe("GoogleDrive.fetchFile", () => {
   it("returns a shared PDF with its name from Content-Disposition and the canonical link", async () => {
+    const USERCONTENT = `https://drive.usercontent.google.com/download?id=${ID}&export=download`;
     const { drive, calls } = driveWith({
-      [DOWNLOAD]: {
+      [DOWNLOAD]: { redirect: USERCONTENT },
+      [USERCONTENT]: {
         body: "%PDF-1.7 ...",
         headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="handbook.pdf"; filename*=UTF-8''hand%20book.pdf` },
-        url: "https://drive.usercontent.google.com/download?id=x",
       },
     });
     const file = await drive.fetchFile(FILE_LINK);
-    expect(calls).toEqual([DOWNLOAD]);
+    expect(calls).toEqual([DOWNLOAD, USERCONTENT]);
     expect(file).toMatchObject({ name: "hand book.pdf", mimeType: "application/pdf", url: `https://drive.google.com/file/d/${ID}` });
     expect(file.bytes.toString()).toBe("%PDF-1.7 ...");
   });
@@ -107,7 +107,7 @@ describe("GoogleDrive.fetchFile", () => {
   });
 
   it("reports a private link: sign-in redirect, error status, or a web page instead of the file", async () => {
-    const login = { body: "<html>sign in</html>", headers: { "content-type": "text/html" }, url: "https://accounts.google.com/ServiceLogin" };
+    const login = { redirect: "https://accounts.google.com/ServiceLogin?continue=x" };
     for (const replies of <Record<string, Reply>[]>[
       { [DOWNLOAD]: login, [EXPORT]: login },
       { [DOWNLOAD]: { status: 403 } },
@@ -130,9 +130,10 @@ describe("GoogleDrive.fetchFile", () => {
     await expect(driveWith({ [DOWNLOAD]: streamed }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/larger than 10MB/);
   });
 
-  it("refuses a redirect off Google, and lets other Drive failures through as errors (500)", async () => {
-    const offsite = { body: "x", headers: { "content-type": "text/plain" }, url: "https://evil.example/x" };
-    await expect(driveWith({ [DOWNLOAD]: offsite }).drive.fetchFile(FILE_LINK)).rejects.toThrow(/off Google/);
+  it("never follows a redirect off Google, and lets other Drive failures through as errors (500)", async () => {
+    const { drive, calls } = driveWith({ [DOWNLOAD]: { redirect: "http://169.254.169.254/latest/meta-data" } });
+    await expect(drive.fetchFile(FILE_LINK)).rejects.toThrow(/off Google/);
+    expect(calls).toEqual([DOWNLOAD]);
     await expect(driveWith({ [DOWNLOAD]: { status: 500 } }).drive.fetchFile(FILE_LINK)).rejects.not.toBeInstanceOf(ImportError);
   });
 });
