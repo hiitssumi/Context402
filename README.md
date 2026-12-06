@@ -167,6 +167,37 @@ npm run dev
 
 `npm run typecheck`, `npm test` and `npm run build` are the CI checks. The Gateway must allow the SPA's origin on the Owner routes via `CORS_ORIGIN` (default `*`).
 
+## MCP server (`mcp/`)
+
+A local [MCP](https://modelcontextprotocol.io) server over stdio, in its own `mcp/` package. It lets any MCP-capable agent use Context402 with a Member's Budget Wallet: list Slices, ask a question over an Owner's context, and read the public Receipt (ADR-0016).
+
+- The Budget Wallet signs every Gateway request with its Hedera key (ADR-0010) and pays the 402 Capped Quote from that wallet. The key stays in the MCP client's environment on the Member's machine and is never sent to the Gateway.
+- The Gateway origin is discovered from the Owner's `agent-endpoint[mcp]` ENS text record on Sepolia, not hard-coded. An ENS-derived endpoint must be `https`; `GATEWAY_URL` is a local-development override only, and plain `http` is allowed there only for `localhost`/`127.0.0.1`.
+- At startup the server checks that `HEDERA_PRIVATE_KEY` is the `HEDERA_ACCOUNT_ID` account's key on the mirror node, and fails clearly if not.
+
+| Tool | What it does |
+|---|---|
+| `list_slices` | Signed `GET /v1/owners/:ens/catalog`: the Slices the Budget Wallet's Role may read, and its Role. Call it first. |
+| `query_context` | Signs `POST /v1/query`, pays the 402 Capped Quote from the Budget Wallet and retries the identical signed body. Returns the answer, citations, Steps, charge, Refund, payout, settlement and Receipt link. |
+| `get_receipt` | Reads a Receipt from the Hedera mirror node (reassembling chunked messages) and returns it with a HashScan link. |
+
+`MAX_QUOTE_HBAR` (default `1 ℏ`) is a hard ceiling: a Capped Quote above it is refused and not paid. The same limit is the x402 client's per-payment cap, and the wallet balance is the Member's overall limit. A rejected Access Check (`403`) is returned with its reason and HashScan link and never results in a payment.
+
+Configuration is by environment variable, set in the MCP client's config, never committed:
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `CONTEXT402_OWNER` | yes | Owner ENS name, e.g. `demo.context402.eth`. |
+| `HEDERA_ACCOUNT_ID` | yes | The Budget Wallet's Hedera account (`0.0.x`). |
+| `HEDERA_PRIVATE_KEY` | yes | The Budget Wallet's DER-encoded private key. |
+| `SEPOLIA_RPC_URL` | no | Sepolia RPC for the ENS lookup (a public default is used if unset). |
+| `MIRROR_NODE_URL` | no | Mirror node API, default `https://testnet.mirrornode.hedera.com/api/v1`. |
+| `HASHSCAN_NETWORK` | no | HashScan network for transaction links, default `testnet`. |
+| `MAX_QUOTE_HBAR` | no | Hard ceiling per Capped Quote in HBAR, default `1`. |
+| `GATEWAY_URL` | no | Local-development Gateway override; unset in normal use. |
+
+To add it to an MCP client (Claude Desktop, Claude Code, or a project `.mcp.json`), see [`mcp/README.md`](mcp/README.md) for the exact config with placeholders.
+
 ## Setup
 
 ### Prerequisites
@@ -187,6 +218,7 @@ Copy each example and fill it in. The Gateway and Go services read process envir
 |---|---|---|
 | Gateway | [`gateway/.env.example`](gateway/.env.example) | `GATEWAY_ACCOUNT_ID`, `GATEWAY_PRIVATE_KEY`, `HCS_TOPIC_ID`, `SECRETS_KEY`, `INTERNAL_SECRET`, `SEPOLIA_RPC_URL`, `CHUNK_SVC_URL`, `INFERENCE_SVC_URL`, `FACILITATOR_URL`, `BUILDER_ACCOUNTS`, `CORS_ORIGIN` |
 | Owner dashboard | [`web/.env.example`](web/.env.example) | `VITE_GATEWAY_URL` (default `http://localhost:8080`) |
+| MCP server | [`mcp/README.md`](mcp/README.md) | No dotenv file: set `CONTEXT402_OWNER`, `HEDERA_ACCOUNT_ID`, `HEDERA_PRIVATE_KEY` and the optional vars in the MCP client's config |
 | Go services | [`services/.env.example`](services/.env.example) | `DATABASE_URL`, `INTERNAL_SECRET`, `EMBEDDINGS_PROVIDER`, `EMBEDDINGS_API_KEY`, `INFERENCE_API_KEY`; models and base URLs are optional |
 | Chain scripts | [`chain/.env.example`](chain/.env.example) | `ENS_ROOT`, `SEPOLIA_RPC_URL`, `SEPOLIA_PRIVATE_KEY` or `SEPOLIA_KEY_FILE`, `PUBLIC_BASE_URL`, `DEMO_*_ACCOUNT`, `HEDERA_OPERATOR_*` |
 
@@ -226,6 +258,19 @@ npm run dev               # :8080
 
 Check `curl http://localhost:8080/health`.
 
+### Run the MCP server
+
+With the Gateway up and the Owner's `agent-endpoint[mcp]` record published, add the server to your MCP client using [`mcp/README.md`](mcp/README.md). To run it by hand:
+
+```sh
+CONTEXT402_OWNER=demo.context402.eth \
+HEDERA_ACCOUNT_ID=0.0.1234567 \
+HEDERA_PRIVATE_KEY="<DER-encoded private key of the Budget Wallet>" \
+npm --prefix mcp install && npm --prefix mcp start
+```
+
+The process speaks MCP on stdin/stdout; logs go to stderr. For local development before an ENS record exists, set `GATEWAY_URL=http://localhost:8080`.
+
 ### Tests
 
 ```sh
@@ -234,6 +279,9 @@ cd gateway && npm ci && npm run typecheck && npm test
 
 # Owner dashboard (signing, API mapping; no network)
 cd web && npm ci && npm run typecheck && npm test && npm run build
+
+# MCP server (fake Gateway, ENS and mirror; no network, no HBAR)
+cd mcp && npm ci && npm run typecheck && npm test
 
 # Chain scripts (fake reader; no network)
 cd chain && npm ci && npm run typecheck && npm test
@@ -299,6 +347,8 @@ services/                 Go module
 chain/                    ENSv2 publish/read-back scripts, Hedera demo accounts
 web/                      Owner dashboard SPA: Vite + React + TypeScript, signed by the
                           Owner wallet, calls the Gateway directly (ADR-0017)
+mcp/                      MCP server over stdio: list Slices, query context and read
+                          Receipts with a Member's Budget Wallet (ADR-0016)
 docs/adr/                 architecture decision records
 docs/agents/              agent instructions for this repo
 tasks/                    build log and lessons
@@ -328,6 +378,7 @@ The `seed/` package from the plan is not in this checkout.
 | [0013](docs/adr/0013-owner-payouts-and-qualifying-revenue.md) | Owner payouts and Qualifying Revenue flags. |
 | [0014](docs/adr/0014-query-quota-per-member-per-day.md) | Query Quota per Member per UTC day, counted on settlement. |
 | [0015](docs/adr/0015-ledger-from-hcs-receipts-and-mirror-node.md) | Ledger from HCS Receipts joined to the mirror node. |
+| [0016](docs/adr/0016-mcp-server-local-stdio.md) | The MCP server runs locally over stdio, keeps the Budget Wallet key local, and discovers the Gateway from ENS. |
 | [0017](docs/adr/0017-owner-dashboard-web-app.md) | The Owner dashboard is an SPA that calls the Gateway directly, signed by the Owner wallet. |
 
 ## Status and limits
@@ -339,4 +390,5 @@ The `seed/` package from the plan is not in this checkout.
 - **Deploy pending.** No public Gateway URL is recorded in this repository; the chain config defaults `agent-endpoint[web]` to the placeholder `https://context402.example`. The live test root is `demo.c402test.eth`; the real `demo.context402.eth` still has placeholder `0.0.0` Hedera accounts until its wallet re-runs `publish:sepolia` with `.env.demo`.
 - **No Qualifying Revenue yet.** The demo payers are builder-funded, so the ledger shows every payment as non-qualifying. It says so.
 - **Import coverage.** Paste, PDF, Notion and Drive are implemented; the Notion and Drive paths were not all live-tested with real third-party accounts (see `tasks/todo.md`).
+- **MCP server not live-tested.** `mcp/` is covered by tests against a fake Gateway, ENS lookup and mirror node, and the real x402 payer mirrors the passing smoke script, but it has not run against Sepolia and Hedera testnet with a funded Member key. An Owner must publish its own `agent-endpoint[mcp]` record before the server will start (see `tasks/todo.md`).
 - **Dashboard is part 1.** `web/` connects a wallet, lists Slices, uploads by paste and edits tags/visibility/source date. Roles/Members editing, ENS writes and onboarding are not built yet.

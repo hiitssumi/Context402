@@ -275,6 +275,41 @@ Seams: Gateway public HTTP API (supertest + fakes); web signing module contract-
 - Gateway test no longer imports `web/`: the canonical contract test moved to `web/test/gateway-contract.test.ts` (imports the Gateway's `canonicalRequest`, plus a fixed literal vector), so the Gateway CI job does not install `web`.
 - `web/App.tsx` split into `OwnerForm`, `UploadForm`, and `SliceCard` (owning its draft state), with `patch.ts`/`url.ts`/`format.ts`; the stale `{ ...draft, tags }` closure and the shared `drafts` map are gone.
 
+## #17 MCP server (branch `ticket/17-mcp-server`)
+
+Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (no network, no x402, no HBAR).
+
+- [x] `mcp/` package (ESM): `@modelcontextprotocol/sdk` 1.32.2 (published 2026-10-23), viem 2.58.4, x402 2.32.0, Hedera SDKs; `start` / `test` / `typecheck`
+- [x] Tests first: `agent-endpoint[mcp]` discovery (+ missing-record error), signatures verify with the account's public key over ADR-0004's canonical string, catalog mapping, 402 → pay → identical body retry, quote above `MAX_QUOTE_HBAR` refused, 403 reason + HashScan link with no payment, Receipt decode + HashScan link, config parsing
+- [x] Core logic in plain functions with injected base URL, ENS lookup, signer, payer, fetch and clock; `src/server.ts` only wires the three MCP tools over stdio
+- [x] Real payer: `x402HTTPClient` + `ExactHederaScheme` from the Budget Wallet, same approach as `gateway/scripts/smoke-testnet.ts`
+- [x] ADR-0016 (local stdio, key stays local, ENS discovery, quote ceiling), `mcp/README.md` (Claude Desktop/Code config with placeholders), CI `mcp` job
+- [x] `npm run typecheck` + tests green in `mcp/`; Gateway suite still green; stdio boot lists all three tools
+
+### Review (#17)
+- All 3 ACs met: tools `list_slices`, `query_context`, `get_receipt`; every Gateway request signed with the Budget Wallet and its 402 Capped Quote paid from it (refused above `MAX_QUOTE_HBAR`); the Gateway origin comes only from the Owner's `agent-endpoint[mcp]` record (or the local-dev `GATEWAY_URL`).
+- Tests: MCP suite over a fake Gateway + fake mirror (no network); real key generated per test, requests verified with its public key. After the `main` merge: 37 MCP, 180 Gateway, 48 web.
+- Review fixes:
+  - Chunked Receipts: when `chunk_info.total > 1`, fetch the neighbours, keep the same initial transaction id, order by `chunk_info.number`, concatenate, then parse (tests for the first and last chunk); mirror 404s retried 4× with a short delay for lag.
+  - Spend ceiling on the signed payload (`payload.accepted.amount`, native `0.0.0` on `hedera:testnet` only), not on `accepts[0]`; the same ceiling is the x402 client's atomic `maxAmountPerPayment`. Real payer path tested with an injected `createPaymentPayload` that returns a different amount.
+  - Every fetch bounded: Gateway 15s (paid retry 60s), mirror 15s, ENS viem transport 15s. A failed/timed-out paid retry says the payment may have settled and gives the quote id + where to check.
+  - `settlement` (txId + HashScan link) passed through in `query_context`.
+  - ENS-derived endpoints must be `https:`; `http:` only for a `localhost`/`127.0.0.1` `GATEWAY_URL`.
+  - Startup key↔account check against `GET /accounts/{id}` (`PublicKey.toStringRaw()`); unknown account and mismatch both fail clearly.
+  - Canonical signing vectors asserted in `mcp/test/canonical.test.ts`, `gateway/test/canonical-vector.test.ts` and `web/test/gateway-contract.test.ts` (the same literal vectors in all three).
+  - Every `mcp/package.json` version exact and published ≤ 2026-11-22 (`viem` 2.58.4, `vitest` 5.1.1, `@types/node` 22.20.5; `@hashgraph/sdk` 2.81.0 matches the Gateway lock); lockfile regenerated.
+  - SDK in-memory transport test: `listTools` returns the three tools, a failing tool is `isError: true` with its message.
+  - Cleanups: dropped `Quote.payTo`; `error instanceof Error`; required `visibility`/`sourceUpdatedAt`; the `maxSteps` description no longer hard-codes 0.05 ℏ; payer comment (mirrors smoke script, why two Hedera SDKs); HashScan network from `HASHSCAN_NETWORK` (default `testnet`).
+- Mutation-checked: breaking the ceiling comparison fails the payer test; breaking the GET signing path fails the catalog test.
+- Verified: a real MCP client over stdio lists `["list_slices","query_context","get_receipt"]`.
+- Not live-tested against Sepolia/testnet (no funded Member key in this session); the real x402 payer path mirrors the passing smoke script's code.
+- Open: Owner ENS records currently advertise the root `context402.eth`; an Owner needs `agent-endpoint[mcp]` under its own name for the server to start.
+
+### Merge `main` (#17)
+- Merged `origin/main` (PR #34 dashboard, PR #35 README) without force-push. Conflicts: `gateway/test/canonical-vector.test.ts` (add/add) kept main's multi-vector file, shared with `web/test/gateway-contract.test.ts`; `mcp/test/canonical.test.ts` replaced its single vector with the same three literal vectors, so Gateway, web and MCP pin one set. `tasks/todo.md` and `.github/workflows/ci.yml` kept both sides (CI now has `gateway`, `chain`, `web`, `mcp`, `services`). The branch's single-vector Gateway copy is dropped.
+- README gained an MCP server section (stdio, Budget Wallet signs and pays, `agent-endpoint[mcp]` discovery over https, three tools, env vars, `MAX_QUOTE_HBAR`, client setup pointer, `mcp/` layout, ADR-0016, live-testing limit); `docs/ai-use.md` credits DeepSeek V4.1 Flash (OpenCode Go) with #17 and points at `mcp/README.md`.
+- Verified: `mcp` typecheck + 37 tests, `gateway` typecheck + 180 tests, `web` typecheck + 48 tests.
+
 ## #18 README + AI-use docs (branch `ticket/18-readme`)
 
 Documentation only; no code or behaviour changes.
