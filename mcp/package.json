@@ -9,18 +9,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hashgraph/sdk": "^2.81.0",
+    "@hashgraph/sdk": "2.81.0",
     "@hiero-ledger/sdk": "2.90.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@x402/core": "2.32.0",
     "@x402/hedera": "2.32.0",
-    "viem": "2.58.10",
+    "viem": "2.58.4",
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "@types/node": "22.20.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
   }
 }
