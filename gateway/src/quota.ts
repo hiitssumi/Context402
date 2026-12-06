@@ -23,7 +23,8 @@ export function quotaBook(now: () => number) {
     used: (owner: string, account: HederaAccountId) => today().get(key(owner, account)) ?? 0,
     count(owner: string, account: HederaAccountId) {
       const m = today();
-      m.set(key(owner, account), (m.get(key(owner, account)) ?? 0) + 1);
+      const k = key(owner, account);
+      m.set(k, (m.get(k) ?? 0) + 1);
     },
   };
 }

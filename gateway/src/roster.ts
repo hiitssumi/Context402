@@ -76,8 +76,10 @@ function parseRoles(json: string | null): Map<string, Role> {
   for (const [name, def] of Object.entries(parsed)) {
     const { tags, quota } = (def ?? {}) as { tags?: unknown; quota?: unknown };
     if (!Array.isArray(tags) || !tags.every((t) => typeof t === "string")) continue;
-    // A quota that isn't a whole number ≥ 0 is ignored rather than guessed at.
-    roles.set(name, Number.isInteger(quota) && (quota as number) >= 0 ? { name, tags, quota: quota as number } : { name, tags });
+    const q = Number(quota); // a whole number ≥ 0, also written as a string ("5")
+    const valid = quota !== undefined && quota !== null && quota !== "" && Number.isInteger(q) && q >= 0;
+    if (quota !== undefined && !valid) console.warn(`Role ${name}: ignoring invalid quota ${JSON.stringify(quota)} (Role is unlimited)`);
+    roles.set(name, valid ? { name, tags, quota: q } : { name, tags });
   }
   return roles;
 }

@@ -47,7 +47,9 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
       /** A Chunk search over the allowed Slices; hits outside them (never expected) are dropped before any charge. */
       const search = async (query: string, k: number) => (await deps.chunkService.search(sliceIds, query, k)).filter((h) => slices.has(h.sliceId));
       /** Counts a paid query against the Role's Query Quota (call once its payment has settled). */
-      const countPaid = () => role?.quota !== undefined && quotas.count(owner, account);
+      const countPaid = () => {
+        if (role?.quota !== undefined) quotas.count(owner, account);
+      };
       return { slices, search, payout, outsideAgent: role === null, countPaid };
     }
     const reason = sliceIds.length === 0 ? "no readable Slices" : `role ${role?.name ?? "Outside Agent"} may not read requested Slices`;

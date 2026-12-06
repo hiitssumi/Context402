@@ -77,3 +77,12 @@ describe("Query Quota", () => {
     expect((await w.call(intern, "/v1/query", ask)).status).toBe(403);
   });
 });
+
+describe("Query Quota parsing", () => {
+  it("accepts a quota written as a string", async () => {
+    w.deps.ens.set(OWNER, "context402-roles", JSON.stringify({ intern: { tags: ["handbook"], quota: "1" } }));
+    expect(await paidQuery()).toBe(200);
+    w.clock += 1000;
+    expect((await w.call(intern, PATH, body)).status).toBe(403);
+  });
+});

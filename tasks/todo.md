@@ -214,4 +214,9 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - [x] Role `quota` parsed from `context402-roles`; `quotaBook` (per Member per Owner per UTC day); check in Access Check; count after settlement
 - [x] ADR-0014
 - [x] Live: test root intern quota set to 1 → paid query 200, next → 403 + HCS rejection; restored to 20
-- [ ] code-review, simplify, PR after #30
+- [x] code-review, simplify, PR after #30
+
+### Review (#10)
+- All 3 ACs met; live on test root (quota 1 → 200 then 403 + HCS rejection, restored to 20).
+- Tests: 146 Gateway (7 quota).
+- Review/simplify: GLOSSARY Query Quota now says per Member per UTC day, paid only; quota as numeric string accepted, other invalid values warned; `countPaid` as plain if; key built once. Skipped: separate quota rejection ordering vs Slice check (quota reason wins), `{day, used}` object refactor.
