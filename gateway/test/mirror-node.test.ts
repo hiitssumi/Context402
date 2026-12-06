@@ -17,6 +17,17 @@ beforeEach(async () => {
   hits = [];
   server = createServer((req, res) => {
     hits.push(req.url ?? "");
+    if ((req.url ?? "").startsWith("/api/v1/topics/0.0.77/messages")) {
+      // Newest first: a 2-part message (seq 3–4), a plain one (seq 2), and the tail of a part-missing one (seq 1).
+      const b64 = (s: string) => Buffer.from(s).toString("base64");
+      const chunk = (seq: number, msg: string, start: string, n: number, total: number) => ({ sequence_number: seq, consensus_timestamp: `170000000${seq}.000000001`, message: b64(msg), chunk_info: { initial_transaction_id: { account_id: "0.0.5", transaction_valid_start: start }, number: n, total } });
+      const messages = [chunk(4, "world", "1700000003.000000042", 2, 2), chunk(3, "hello ", "1700000003.000000042", 1, 2), { sequence_number: 2, consensus_timestamp: "1700000002.0", message: b64("plain"), chunk_info: { initial_transaction_id: { account_id: "0.0.5", transaction_valid_start: "1700000002.000000007" }, number: 1, total: 1 } }, chunk(1, "orphan", "1699999999.000000001", 2, 2)];
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ messages, links: { next: null } }));
+    }
+    if ((req.url ?? "").startsWith("/api/v1/transactions?account.id=0.0.5&timestamp")) {
+      const transactions = [{ transaction_id: "0.0.5-1700000003-000000001", name: "CRYPTOTRANSFER", result: "SUCCESS", consensus_timestamp: "1700000003.1", charged_tx_fee: 200, transfers: [{ account: "0.0.5", amount: -1200 }, { account: "0.0.6", amount: 1000 }] }];
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ transactions, links: { next: null } }));
+    }
     const tx = (req.url ?? "").match(/^\/api\/v1\/transactions\?account\.id=([^&]+).*?(?:&page=(\d+))?$/);
     if (tx) {
       // Two pages of credits for 0.0.1: a refund from the Gateway, then the account's funding by 0.0.8.
@@ -72,5 +83,20 @@ describe("HttpMirrorNode", () => {
     const m = new HttpMirrorNode(base);
     expect(await m.receivedHbarFrom("0.0.9", new Set(["0.0.8"]))).toBe(true);
     expect(hits.filter((h) => h.includes("account.id=0.0.9"))).toHaveLength(10);
+  });
+
+  it("reads topic messages newest first, reassembling chunked ones and dropping incomplete ones", async () => {
+    const m = new HttpMirrorNode(base);
+    expect(await m.topicMessages("0.0.77", 10)).toEqual([
+      { sequence: 4, consensusAt: "1700000004.000000001", txId: "0.0.5-1700000003-000000042", message: "hello world" },
+      { sequence: 2, consensusAt: "1700000002.0", txId: "0.0.5-1700000002-000000007", message: "plain" },
+    ]);
+  });
+
+  it("lists an account's transactions with fee payer, fee and net HBAR change", async () => {
+    const m = new HttpMirrorNode(base);
+    expect(await m.accountTransactions("0.0.5", "1700000000")).toEqual([
+      { txId: "0.0.5-1700000003-000000001", name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000003.1", payer: "0.0.5", fee: 200n, credit: -1200n },
+    ]);
   });
 });

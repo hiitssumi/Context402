@@ -16,3 +16,4 @@
 - A per-request replay guard must let the x402 paid retry through: it repeats the signed request, often in the same second.
 - Hedera testnet mirror node can lag consensus by minutes: poll mirror-node checks for minutes, not seconds; `order=asc` listings without a timestamp may come back empty (use `order=desc`).
 - Never send Refunds/payouts from the account that funds test/builder accounts: "received HBAR from a builder" would taint every refunded payer.
+- TDD slipped on #12 (ledger code before tests): when tests come after, mutation-check them (break the key line, see a test fail) before trusting a green run.

@@ -30,7 +30,7 @@ export const GATEWAY = "0.0.5000";
 export async function callerWorld() {
   const deps = fakeDeps();
   const w = { deps, clock: T0 * 1000, app: undefined as unknown as ReturnType<typeof createApp> };
-  w.app = createApp(deps, { now: () => w.clock, builderAccounts: [BUILDER, GATEWAY], gatewayAccount: GATEWAY });
+  w.app = createApp(deps, { now: () => w.clock, builderAccounts: [BUILDER, GATEWAY], gatewayAccount: GATEWAY, topicId: "0.0.9000" });
   for (const a of [employee, intern, outsider]) {
     deps.mirrorNode.keys.set(a.id, { type: a.key.type === "ED25519" ? "ED25519" : "ECDSA_SECP256K1", key: a.key.publicKey.toStringRaw() });
   }

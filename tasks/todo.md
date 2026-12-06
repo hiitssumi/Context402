@@ -233,3 +233,11 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Both ACs met; live smoke step 2b (real model over a 3-turn conversation, Refund 9,000,000, Receipt).
 - Tests: 151+ Gateway (5 inference, more 400 cases).
 - Review/simplify: quote description back to "query"/"inference" (not the path); shared `parseOwner`/`checkText`/`parseMaxSteps`; `parseTurns` with specific errors; `/v1/query` parses straight into a one-turn conversation; ADR-0012 notes forged assistant turns only steer the caller's own session.
+
+## #12 Ledger API + public ledger page (branch `ticket/12-ledger`, stacked on #11)
+
+- [x] MirrorNode: `topicMessages(topicId, limit)`, `accountTransactions(account, sinceTs)` (+ fakes, contract tests)
+- [x] Seam tests (written after the code this time; mutation-checked): rows = HCS Receipts joined to mirror txs; revenue only for settlements found SUCCESS crediting the Gateway the quoted price; qualifying vs not split (Receipt flag AND fresh check: builders never qualifying); Refund/payout totals from SUCCESS txs; network fees = Gateway-paid tx fees; HashScan links; page renders totals + links (escaped)
+- [x] `ledger.ts` + `GET /v1/ledger` (30s cache) + server-rendered `GET /ledger`
+- [x] Live vs testnet topic 0.0.11762143: 12 Receipts verified, all non-qualifying (builder-funded), page renders; ADR-0015
+- [ ] code-review, simplify, PR after #32

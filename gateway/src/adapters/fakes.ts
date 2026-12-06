@@ -17,6 +17,7 @@ import type {
   HederaWriter,
   InferenceService,
   MirrorNode,
+  MirrorTx,
   NewSlice,
   Notion,
   NotionPage,
@@ -63,7 +64,7 @@ export class FakeHederaWriter implements HederaWriter {
     if (this.failWith) throw this.failWith;
     this.messages.push(message);
     const sequence = this.messages.length;
-    return { topicId: this.topicId, sequence, txId: `0.0.1001-1700000000-${String(sequence).padStart(9, "0")}` };
+    return { topicId: this.topicId, sequence, txId: `0.0.5000-1700000002-${String(sequence).padStart(9, "0")}` };
   }
 
   async transfer(to: HederaAccountId, amount: Tinybars, memo: string) {
@@ -73,7 +74,33 @@ export class FakeHederaWriter implements HederaWriter {
   }
 }
 
+/** Network fees the fake ledger charges: what the Gateway pays per transfer and per HCS message. */
+export const FAKE_FEES = { transfer: 200_000n, message: 10_000n, settlement: 400_000n };
+
 export class FakeMirrorNode implements MirrorNode {
+  /** What the ledger fakes write; the mirror reads them back as a real mirror node would. */
+  constructor(private hedera: FakeHederaWriter, private facilitator: FakeFacilitator) {}
+  /** Transactions the mirror doesn't have (e.g. a settlement claimed but never reached consensus). */
+  missing = new Set<string>();
+
+  async topicMessages(topicId: string, limit: number) {
+    if (topicId !== this.hedera.topicId) return [];
+    const all = this.hedera.messages.map((message, i) => ({ sequence: i + 1, consensusAt: `1700000002.${String(i + 1).padStart(9, "0")}`, txId: `0.0.5000-1700000002-${String(i + 1).padStart(9, "0")}`, message }));
+    return all.reverse().slice(0, limit);
+  }
+
+  async accountTransactions(account: HederaAccountId): Promise<MirrorTx[]> {
+    const settlements = this.facilitator.settled.map((p, i) => ({
+      txId: `0.0.7162784-1700000000-${String(i + 1).padStart(9, "0")}`, name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: `1700000000.${i + 1}`,
+      payer: "0.0.7162784", fee: FAKE_FEES.settlement, credit: p.accepted.payTo === account ? BigInt(p.accepted.amount) : 0n,
+    }));
+    const transfers = this.hedera.transfers.map((t) => ({ txId: t.txId, name: "CRYPTOTRANSFER", result: "SUCCESS", consensusAt: "1700000001", payer: account, fee: FAKE_FEES.transfer, credit: -t.amount - FAKE_FEES.transfer }));
+    const messages = this.hedera.messages.map((_, i) => ({
+      txId: `0.0.5000-1700000002-${String(i + 1).padStart(9, "0")}`, name: "CONSENSUSSUBMITMESSAGE", result: "SUCCESS", consensusAt: "1700000002", payer: account, fee: FAKE_FEES.message, credit: -FAKE_FEES.message,
+    }));
+    return [...settlements, ...transfers, ...messages].filter((t) => !this.missing.has(t.txId));
+  }
+
   keys = new Map<HederaAccountId, { type: "ED25519" | "ECDSA_SECP256K1"; key: string }>();
 
   /** Account → accounts that ever sent it HBAR. */
@@ -225,10 +252,12 @@ export class FakeDrive implements Drive {
 }
 
 export function fakeDeps() {
+  const facilitator = new FakeFacilitator();
+  const hedera = new FakeHederaWriter();
   return {
-    facilitator: new FakeFacilitator(),
-    hedera: new FakeHederaWriter(),
-    mirrorNode: new FakeMirrorNode(),
+    facilitator,
+    hedera,
+    mirrorNode: new FakeMirrorNode(hedera, facilitator),
     ens: new FakeEnsResolver(),
     chunkService: new FakeChunkService(),
     inferenceService: new FakeInferenceService(),
