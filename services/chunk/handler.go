@@ -27,6 +27,7 @@ type Slice struct {
 	Tags            []string `json:"tags"`
 	Visibility      string   `json:"visibility"`
 	Source          string   `json:"source"`
+	SourceURL       *string  `json:"sourceUrl"`       // where the source lives (e.g. a Notion page), if anywhere
 	SourceUpdatedAt *string  `json:"sourceUpdatedAt"` // RFC 3339, as asserted by the Owner
 	Demo            bool     `json:"demo"`
 }
@@ -53,6 +54,8 @@ func NewHandler(pool *pgxpool.Pool, sharedSecret string, embedder Embedder) http
 	internal.HandleFunc("GET /internal/slices/{id}", s.getSlice)
 	internal.HandleFunc("PATCH /internal/slices/{id}", s.updateSlice)
 	internal.HandleFunc("POST /internal/search", s.search)
+	internal.HandleFunc("PUT /internal/owners/{ens}/notion-token", s.putNotionToken)
+	internal.HandleFunc("GET /internal/owners/{ens}/notion-token", s.getNotionToken)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
@@ -78,6 +81,7 @@ type createSliceRequest struct {
 	Tags            []string `json:"tags"`
 	Visibility      string   `json:"visibility"`
 	Source          string   `json:"source"`
+	SourceURL       *string  `json:"sourceUrl"`
 	SourceUpdatedAt *string  `json:"sourceUpdatedAt"`
 	Demo            bool     `json:"demo"`
 	Text            string   `json:"text"`
@@ -132,9 +136,9 @@ func (s *service) insertSlice(ctx context.Context, req createSliceRequest, sourc
 	if _, err := tx.Exec(ctx, "INSERT INTO owners (ens) VALUES ($1) ON CONFLICT DO NOTHING", req.Owner); err != nil {
 		return Slice{}, fmt.Errorf("owner: %w", err)
 	}
-	slice, err := scanSlice(tx.QueryRow(ctx, `INSERT INTO slices (owner, title, tags, visibility, source, source_updated_at, demo)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+sliceColumns,
-		req.Owner, req.Title, cleanTags(req.Tags), req.Visibility, req.Source, sourceDate, req.Demo))
+	slice, err := scanSlice(tx.QueryRow(ctx, `INSERT INTO slices (owner, title, tags, visibility, source, source_url, source_updated_at, demo)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+sliceColumns,
+		req.Owner, req.Title, cleanTags(req.Tags), req.Visibility, req.Source, req.SourceURL, sourceDate, req.Demo))
 	if err != nil {
 		return Slice{}, fmt.Errorf("slice: %w", err)
 	}
@@ -246,12 +250,48 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, map[string]any{"chunks": hits})
 }
 
-const sliceColumns = "id, owner, title, tags, visibility, source, source_updated_at, demo"
+type notionToken struct {
+	Ciphertext string `json:"ciphertext"`
+}
+
+// putNotionToken stores an Owner's sealed Notion token (ADR-0008), replacing any earlier one.
+func (s *service) putNotionToken(w http.ResponseWriter, r *http.Request) {
+	var req notionToken
+	if !httpjson.Decode(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Ciphertext) == "" {
+		http.Error(w, "ciphertext required", http.StatusBadRequest)
+		return
+	}
+	if _, err := s.pool.Exec(r.Context(), `INSERT INTO owners (ens, notion_token_ciphertext) VALUES ($1, $2)
+		ON CONFLICT (ens) DO UPDATE SET notion_token_ciphertext = EXCLUDED.notion_token_ciphertext`,
+		r.PathValue("ens"), req.Ciphertext); err != nil {
+		serverError(w, "put notion token", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *service) getNotionToken(w http.ResponseWriter, r *http.Request) {
+	var ciphertext *string
+	err := s.pool.QueryRow(r.Context(), "SELECT notion_token_ciphertext FROM owners WHERE ens = $1", r.PathValue("ens")).Scan(&ciphertext)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows) || (err == nil && ciphertext == nil):
+		http.Error(w, "notion not connected", http.StatusNotFound)
+	case err != nil:
+		serverError(w, "get notion token", err)
+	default:
+		httpjson.Write(w, http.StatusOK, notionToken{Ciphertext: *ciphertext})
+	}
+}
+
+const sliceColumns = "id, owner, title, tags, visibility, source, source_url, source_updated_at, demo"
 
 func scanSlice(row pgx.Row) (Slice, error) {
 	var s Slice
 	var sourceDate *time.Time
-	if err := row.Scan(&s.ID, &s.Owner, &s.Title, &s.Tags, &s.Visibility, &s.Source, &sourceDate, &s.Demo); err != nil {
+	if err := row.Scan(&s.ID, &s.Owner, &s.Title, &s.Tags, &s.Visibility, &s.Source, &s.SourceURL, &sourceDate, &s.Demo); err != nil {
 		return Slice{}, err
 	}
 	if sourceDate != nil {

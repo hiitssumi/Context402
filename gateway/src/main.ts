@@ -1,6 +1,8 @@
 import { createApp } from "./app.js";
 import { HttpChunkService, HttpInferenceService } from "./adapters/internal-http.js";
+import { NotionApi } from "./adapters/notion.js";
 import type { Deps } from "./adapters/types.js";
+import { AesGcmSecretBox } from "./secret-box.js";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -23,6 +25,8 @@ const deps: Deps = {
   ens: notWired("ens"), // #5
   chunkService: new HttpChunkService(env("CHUNK_SVC_URL"), secret),
   inferenceService: new HttpInferenceService(env("INFERENCE_SVC_URL"), secret),
+  notion: new NotionApi(),
+  secrets: new AesGcmSecretBox(Buffer.from(env("SECRETS_KEY"), "base64")),
 };
 
 const port = Number(process.env.PORT ?? 8080);

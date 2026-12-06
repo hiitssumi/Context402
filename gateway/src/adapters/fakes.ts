@@ -1,5 +1,7 @@
 // In-memory fakes for every adapter. Tests mutate their public fields to set up scenarios.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { ImportError } from "../import-error.js";
+import { AesGcmSecretBox } from "../secret-box.js";
 import type {
   ChatMessage,
   ChunkHit,
@@ -12,6 +14,8 @@ import type {
   InferenceService,
   MirrorNode,
   NewSlice,
+  Notion,
+  NotionPage,
   Slice,
   SliceUpdate,
   StepResult,
@@ -120,6 +124,43 @@ export class FakeChunkService implements ChunkService {
       .filter((c) => sliceIds.includes(c.sliceId) && words.some((w) => c.text.toLowerCase().includes(w)))
       .slice(0, k);
   }
+
+  /** Sealed Notion tokens by Owner ENS name. */
+  notionTokens = new Map<string, string>();
+
+  async setNotionToken(owner: string, ciphertext: string) {
+    this.notionTokens.set(owner, ciphertext);
+  }
+
+  async getNotionToken(owner: string) {
+    return this.notionTokens.get(owner) ?? null;
+  }
+}
+
+export class FakeNotion implements Notion {
+  /** Tokens Notion accepts. */
+  validTokens = new Set<string>();
+  /** Pages shared with the integration, with their markdown. */
+  pages = new Map<string, NotionPage & { markdown: string }>();
+
+  private check(token: string) {
+    if (!this.validTokens.has(token)) throw new ImportError("Notion rejected the token");
+  }
+
+  async checkToken(token: string) {
+    this.check(token);
+  }
+
+  async listPages(token: string) {
+    this.check(token);
+    return [...this.pages.values()].map(({ markdown: _, ...page }) => page);
+  }
+
+  async getPage(token: string, pageId: string) {
+    this.check(token);
+    const page = this.pages.get(pageId);
+    return page ? structuredClone(page) : null;
+  }
 }
 
 export class FakeInferenceService implements InferenceService {
@@ -146,5 +187,7 @@ export function fakeDeps() {
     ens: new FakeEnsResolver(),
     chunkService: new FakeChunkService(),
     inferenceService: new FakeInferenceService(),
+    notion: new FakeNotion(),
+    secrets: new AesGcmSecretBox(randomBytes(32)),
   } satisfies Deps;
 }

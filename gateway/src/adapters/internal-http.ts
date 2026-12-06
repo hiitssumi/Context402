@@ -39,7 +39,7 @@ class InternalClient {
     return out;
   }
 
-  /** Internal API call; resolves null on 404. */
+  /** Internal API call; resolves null on 404 or 204 (no content). */
   async call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
@@ -49,6 +49,7 @@ class InternalClient {
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new InternalHttpError(res.status, (await res.text()).trim(), path);
+    if (res.status === 204) return null;
     return (await res.json()) as T;
   }
 }
@@ -69,6 +70,15 @@ export class HttpChunkService extends InternalClient implements ChunkService {
   async search(sliceIds: string[], query: string, k: number) {
     const { chunks } = await this.post<{ chunks: ChunkHit[] }>("/internal/search", { sliceIds, query, k });
     return chunks;
+  }
+
+  async setNotionToken(owner: string, ciphertext: string) {
+    await this.call("PUT", `/internal/owners/${encodeURIComponent(owner)}/notion-token`, { ciphertext });
+  }
+
+  async getNotionToken(owner: string) {
+    const out = await this.call<{ ciphertext: string }>("GET", `/internal/owners/${encodeURIComponent(owner)}/notion-token`);
+    return out?.ciphertext ?? null;
   }
 }
 

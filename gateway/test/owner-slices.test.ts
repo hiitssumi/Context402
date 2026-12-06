@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import { fakeDeps } from "../src/adapters/fakes.js";
 import { InternalHttpError } from "../src/adapters/internal-http.js";
 import { canonicalRequest } from "../src/signing.js";
+import { signedRequest } from "./signed.js";
 
 const OWNER_ENS = "demo.context402.eth";
 const NOW = 1_765_000_000; // fixed clock, unix seconds
@@ -23,16 +24,8 @@ beforeEach(() => {
   app = createApp(deps, { now: () => NOW * 1000 });
 });
 
-async function signed(method: "POST" | "PATCH", path: string, body: unknown, signer = owner, ts = NOW) {
-  const raw = JSON.stringify(body);
-  const sig = await signer.signMessage({ message: canonicalRequest(method, path, raw, ts) });
-  return request(app)
-    [method === "POST" ? "post" : "patch"](path)
-    .set("content-type", "application/json")
-    .set("x-c402-address", signer.address)
-    .set("x-c402-ts", String(ts))
-    .set("x-c402-sig", sig)
-    .send(raw);
+function signed(method: "POST" | "PATCH", path: string, body: unknown, signer = owner, ts = NOW) {
+  return signedRequest(app, method, path, body, signer, ts);
 }
 
 const paste = {

@@ -1,7 +1,8 @@
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
 import type { Deps, NewSlice, SliceSource, SliceUpdate } from "./adapters/types.js";
+import { ImportError } from "./import-error.js";
 import { extractPdfText } from "./pdf.js";
 import { requireEvmSignature } from "./signing.js";
 
@@ -18,15 +19,29 @@ export function ownerRoutes(deps: Deps, now: () => number) {
     return false;
   }
 
-  // Paste or PDF import: `text` (text/markdown) or `pdf` (base64) becomes a Slice.
-  router.post("/v1/owners/:ens/slices", signed, async (req, res) => {
+  /** The normalized `:ens` param if the signer holds it; otherwise sends 400/403 and returns null. */
+  async function ownedEns(req: Request, res: Response): Promise<string | null> {
     let ens: string;
     try {
       ens = normalize(req.params.ens as string);
     } catch {
-      return void res.status(400).json({ error: "invalid ENS name" });
+      res.status(400).json({ error: "invalid ENS name" });
+      return null;
     }
-    if (!(await signerOwns(ens, res))) return;
+    return (await signerOwns(ens, res)) ? ens : null;
+  }
+
+  /** The Owner's Notion token, opened from its sealed form (ADR-0008). */
+  async function notionToken(ens: string): Promise<string> {
+    const sealed = await deps.chunkService.getNotionToken(ens);
+    if (!sealed) throw new ImportError("connect Notion first (PUT /v1/owners/:ens/notion)");
+    return deps.secrets.open(sealed);
+  }
+
+  // Paste or PDF import: `text` (text/markdown) or `pdf` (base64) becomes a Slice.
+  router.post("/v1/owners/:ens/slices", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
 
     const body = req.body ?? {};
     const errors = [
@@ -49,10 +64,70 @@ export function ownerRoutes(deps: Deps, now: () => number) {
       tags: body.tags ?? [],
       visibility: body.visibility ?? "private",
       source,
+      sourceUrl: null,
       sourceUpdatedAt: body.sourceUpdatedAt ?? null,
       demo: body.demo ?? false,
     };
     res.status(201).json(await deps.chunkService.createSlice(slice));
+  });
+
+  // Connect Notion: the integration token is checked, sealed, and stored; never returned.
+  router.put("/v1/owners/:ens/notion", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
+    const token = req.body?.token;
+    if (!nonEmptyString(token)) return void res.status(400).json({ error: "token required" });
+    await deps.notion.checkToken(token.trim());
+    await deps.chunkService.setNotionToken(ens, deps.secrets.seal(token.trim()));
+    res.status(204).end();
+  });
+
+  router.get("/v1/owners/:ens/notion/pages", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
+    res.json({ pages: await deps.notion.listPages(await notionToken(ens)) });
+  });
+
+  // Notion import: each selected page becomes a Slice whose source is the page.
+  router.post("/v1/owners/:ens/import/notion", signed, async (req, res) => {
+    const ens = await ownedEns(req, res);
+    if (!ens) return;
+
+    const body = req.body ?? {};
+    const { pageIds } = body;
+    const errors = [
+      ...validateUpdate(body),
+      ...(Array.isArray(pageIds) && pageIds.length > 0 && pageIds.length <= MAX_NOTION_PAGES && pageIds.every(nonEmptyString)
+        ? []
+        : [`pageIds must be 1..${MAX_NOTION_PAGES} page ids`]),
+    ];
+    if (errors.length) return void res.status(400).json({ error: errors.join("; ") });
+
+    // Fetch every page before storing any, so a bad selection imports nothing.
+    const token = await notionToken(ens);
+    const pages = await Promise.all((pageIds as string[]).map((id) => deps.notion.getPage(token, id)));
+    pages.forEach((page, i) => {
+      if (!page) throw new ImportError(`page ${pageIds[i]} is not shared with the Notion integration`);
+      if (!page.markdown.trim()) throw new ImportError(`page "${page.title}" has no text`);
+    });
+
+    const slices = [];
+    for (const page of pages) {
+      slices.push(
+        await deps.chunkService.createSlice({
+          owner: ens,
+          title: page!.title.trim() || "Untitled",
+          text: page!.markdown,
+          tags: body.tags ?? [],
+          visibility: body.visibility ?? "private",
+          source: "notion",
+          sourceUrl: page!.url,
+          sourceUpdatedAt: body.sourceUpdatedAt ?? page!.lastEditedTime,
+          demo: false,
+        }),
+      );
+    }
+    res.status(201).json({ slices });
   });
 
   router.patch("/v1/slices/:id", signed, async (req, res) => {
@@ -75,6 +150,9 @@ export function ownerRoutes(deps: Deps, now: () => number) {
 
   return router;
 }
+
+/** Most Notion pages one import may take (each is embedded on the request path). */
+const MAX_NOTION_PAGES = 20;
 
 function nonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim() !== "";
