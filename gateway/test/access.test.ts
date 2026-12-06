@@ -184,7 +184,8 @@ describe("POST /v1/chunks Access Check", () => {
     expect(res.body.rejection).toEqual({
       topicId: "0.0.9000",
       sequence: 1,
-      hashscanUrl: "https://hashscan.io/testnet/topic/0.0.9000/message/1",
+      txId: "0.0.1001-1700000000-000000001",
+      hashscanUrl: "https://hashscan.io/testnet/transaction/0.0.1001-1700000000-000000001",
     });
     expect(JSON.parse(deps.hedera.messages[0])).toMatchObject({
       type: "rejection",

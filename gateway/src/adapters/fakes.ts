@@ -52,7 +52,8 @@ export class FakeHederaWriter implements HederaWriter {
   async submitMessage(message: string) {
     if (this.failWith) throw this.failWith;
     this.messages.push(message);
-    return { topicId: this.topicId, sequence: this.messages.length };
+    const sequence = this.messages.length;
+    return { topicId: this.topicId, sequence, txId: `0.0.1001-1700000000-${String(sequence).padStart(9, "0")}` };
   }
 
   async transfer(to: HederaAccountId, amount: Tinybars, memo: string) {

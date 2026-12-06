@@ -49,7 +49,7 @@ export function callerRoutes(deps: Deps, now: () => number) {
   async function reject(res: Response, r: { owner: string; account: string; role: Role | null; sliceIds: string[]; reason: string }) {
     const message = JSON.stringify({ type: "rejection", ...r, role: r.role?.name ?? null, at: new Date(now()).toISOString() });
     const rejection = await deps.hedera.submitMessage(message).then(
-      ({ topicId, sequence }) => ({ topicId, sequence, hashscanUrl: `${HASHSCAN}/topic/${topicId}/message/${sequence}` }),
+      ({ topicId, sequence, txId }) => ({ topicId, sequence, txId, hashscanUrl: `${HASHSCAN}/transaction/${txId}` }),
       (err) => {
         console.error("rejection not recorded on HCS:", err);
         return null;

@@ -12,7 +12,7 @@ export interface Facilitator {
 
 /** Writes to Hedera as the Gateway account: HCS messages and HBAR transfers. */
 export interface HederaWriter {
-  submitMessage(message: string): Promise<{ topicId: string; sequence: number }>;
+  submitMessage(message: string): Promise<{ topicId: string; sequence: number; txId: string }>;
   transfer(to: HederaAccountId, amount: Tinybars, memo: string): Promise<{ txId: string }>;
 }
 
