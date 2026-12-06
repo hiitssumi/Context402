@@ -261,7 +261,19 @@ Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (
 
 ### Review (#17)
 - All 3 ACs met: tools `list_slices`, `query_context`, `get_receipt`; every Gateway request signed with the Budget Wallet and its 402 Capped Quote paid from it (refused above `MAX_QUOTE_HBAR`); the Gateway origin comes only from the Owner's `agent-endpoint[mcp]` record (or the local-dev `GATEWAY_URL`).
-- Tests: 14 MCP tests over a fake Gateway (no network); real key generated per test, requests verified with its public key. Gateway suite unaffected (161).
+- Tests: 34 MCP tests over a fake Gateway + fake mirror (no network); real key generated per test, requests verified with its public key. Gateway suite 162 (canonical-vector test added).
+- Review fixes:
+  - Chunked Receipts: when `chunk_info.total > 1`, fetch the neighbours, keep the same initial transaction id, order by `chunk_info.number`, concatenate, then parse (tests for the first and last chunk); mirror 404s retried 4× with a short delay for lag.
+  - Spend ceiling on the signed payload (`payload.accepted.amount`, native `0.0.0` on `hedera:testnet` only), not on `accepts[0]`; the same ceiling is the x402 client's atomic `maxAmountPerPayment`. Real payer path tested with an injected `createPaymentPayload` that returns a different amount.
+  - Every fetch bounded: Gateway 15s (paid retry 60s), mirror 15s, ENS viem transport 15s. A failed/timed-out paid retry says the payment may have settled and gives the quote id + where to check.
+  - `settlement` (txId + HashScan link) passed through in `query_context`.
+  - ENS-derived endpoints must be `https:`; `http:` only for a `localhost`/`127.0.0.1` `GATEWAY_URL`.
+  - Startup key↔account check against `GET /accounts/{id}` (`PublicKey.toStringRaw()`); unknown account and mismatch both fail clearly.
+  - Canonical signing golden vector asserted in both `mcp/` and `gateway/test/canonical-vector.test.ts` (same literal).
+  - Every `mcp/package.json` version exact and published ≤ 2026-11-22 (`viem` 2.58.4, `vitest` 5.1.1, `@types/node` 22.20.5; `@hashgraph/sdk` 2.81.0 matches the Gateway lock); lockfile regenerated.
+  - SDK in-memory transport test: `listTools` returns the three tools, a failing tool is `isError: true` with its message.
+  - Cleanups: dropped `Quote.payTo`; `error instanceof Error`; required `visibility`/`sourceUpdatedAt`; the `maxSteps` description no longer hard-codes 0.05 ℏ; payer comment (mirrors smoke script, why two Hedera SDKs); HashScan network from `HASHSCAN_NETWORK` (default `testnet`).
+- Mutation-checked: breaking the ceiling comparison fails the payer test; breaking the GET signing path fails the catalog test.
 - Verified: a real MCP client over stdio lists `["list_slices","query_context","get_receipt"]`.
 - Not live-tested against Sepolia/testnet (no funded Member key in this session); the real x402 payer path mirrors the passing smoke script's code.
 - Open: Owner ENS records currently advertise the root `context402.eth`; an Owner needs `agent-endpoint[mcp]` under its own name for the server to start.
