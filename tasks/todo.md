@@ -25,11 +25,17 @@ Seams: Gateway public HTTP API (supertest + fakes), Go internal HTTP API (httpte
 
 Seams: Go internal API (real Postgres), Gateway public API (fakes).
 
-- [ ] ADR 0004: Owner request signing (EIP-191 over `METHOD|path|sha256(body)|ts`, ±60s)
-- [ ] ADR 0005: Slices + Chunks stored only via Chunk service internal API
-- [ ] Go: Embedder interface + deterministic `hash` provider (config `EMBEDDINGS_PROVIDER`)
-- [ ] Go: split by heading (oversized sections split on paragraphs)
-- [ ] Go: `POST /internal/slices` (store Slice + Chunks), `GET`/`PATCH /internal/slices/{id}`, `POST /internal/search` restricted to sliceIds
-- [ ] Gateway: owner signature verification (viem), ENS owner lookup via EnsResolver
-- [ ] Gateway: `POST /v1/owners/:ens/slices` (paste), `PATCH /v1/slices/:id`; 400/401/403/404
-- [ ] verify-backend, code-review, simplify, PR, merge, close #4
+- [x] ADR 0004: Owner request signing (EIP-191 over `METHOD|path|sha256(body)|ts`, ±60s)
+- [x] ADR 0005: Slices + Chunks stored only via Chunk service internal API
+- [x] Go: Embedder interface + deterministic `hash` provider (config `EMBEDDINGS_PROVIDER`)
+- [x] Go: split by heading (oversized sections split on paragraphs)
+- [x] Go: `POST /internal/slices` (store Slice + Chunks), `GET`/`PATCH /internal/slices/{id}`, `POST /internal/search` restricted to sliceIds
+- [x] Gateway: owner signature verification (viem), ENS owner lookup via EnsResolver
+- [x] Gateway: `POST /v1/owners/:ens/slices` (paste), `PATCH /v1/slices/:id`; 400/401/403/404
+- [x] verify-backend, code-review, simplify, PR, merge, close #4
+
+### Review (#4)
+- All 5 ACs met. Go seam: 9 chunk tests vs real pgvector; Gateway seam: 20 owner-route tests (22 total).
+- ADR-0004 (EIP-191 signed Owner requests with explicit `x-c402-address`), ADR-0005 (Chunk svc owns Slice storage).
+- Embeddings: `hash` provider only (Q33 open). Search with hash = lexical match.
+- Deferred: shared Go HTTP helpers (move when Inference needs them, #8); zod; pgvector-go binary codec; clearing sourceUpdatedAt.
