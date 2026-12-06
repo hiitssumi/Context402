@@ -88,3 +88,13 @@ Seam: Gateway public API (supertest + fakes). Same route as paste: `POST /v1/own
 - Review fixes: header anywhere in first 1KB, line-wrapped base64, JSON 413, `SliceSource` union, only pdfjs parse/password errors → 400 (others 500), `ImportError` → 400 in the shared error handler, pdfjs teardown.
 - Skipped: importer registry (wait for Notion/Drive), worker thread for parsing (Owner-signed only; MVP), `data:` URL prefix.
 - #3 skipped → needs-info (no funded `SEPOLIA_PRIVATE_KEY`; owning wallet is the user's call).
+
+## #15 Notion import (branch `ticket/15-notion-import`)
+
+Seams: Gateway public API (supertest + fakes), Go internal API (CI only: no Go/Postgres on this machine, and installs are limited to skills).
+
+- [ ] ADR-0008: Notion token encrypted by the Gateway (AES-256-GCM, `SECRETS_KEY`), Chunk service stores ciphertext only
+- [ ] Gateway-seam tests: `PUT /v1/owners/:ens/notion` (token checked with Notion, stored sealed, 204, never echoed); `GET /v1/owners/:ens/notion/pages`; `POST /v1/owners/:ens/import/notion` → one Slice per page, `source: "notion"`, `sourceUrl` = page URL, source date = Owner's or page's last edit; 400 no token / bad pageIds / empty page; 403 stranger; no API returns the token
+- [ ] Gateway: `SecretBox` (AES-256-GCM), `Notion` adapter (fake + `@notionhq/client` blocks → markdown), ChunkService owner-token calls
+- [ ] Go: migration 0003 (`slices.source_url`, `owners.notion_token_ciphertext`), `sourceUrl` on Slices, `PUT`/`GET /internal/owners/{ens}/notion-token`; Go-seam tests
+- [ ] code-review, simplify, PR, merge, close #15
