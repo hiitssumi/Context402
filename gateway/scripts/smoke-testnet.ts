@@ -3,6 +3,7 @@
 // Resolves the Owner's `agent-endpoint[web]` in ENS (GATEWAY_URL overrides it for a local Gateway), then:
 //   1. employee: signed Chunk query → 402 Capped Quote → pays over x402 → Chunks + Receipt, both checked on the mirror node
 //   2. employee: orchestrated query → 402 → pays → answer + Steps + Refund + Receipt, checked on the mirror node
+//   2b. employee: direct inference over its own conversation → answer + Refund + Receipt
 //   3. intern: asks for a Slice its Role can't read → 403 + HCS rejection, never a 402
 //   4. outsider (not on the Roster): pays for a Published Slice query → Owner payout of 50%, checked on the mirror node
 // Env: SEPOLIA_RPC_URL, DEMO_EMPLOYEE_ACCOUNT/KEY, DEMO_INTERN_ACCOUNT/KEY (chain/.env.demo), optional GATEWAY_URL, MIRROR_NODE_URL.
@@ -127,6 +128,21 @@ if (asked.refund.txId) {
   check(refundTx?.name === "CRYPTOTRANSFER" && refundTx.result === "SUCCESS", `Refund on mirror node: ${asked.refund.hashscanUrl}`);
 }
 await checkOnLedger(asked);
+
+// 2b. Employee buys inference directly over a conversation it brings.
+console.log("employee: direct inference");
+const conversed = await payFor<Paid & { answer: string | null; steps: { type: string }[]; charged: string; refund: { amount: string } | null }>("/v1/inference", {
+  owner,
+  messages: [
+    { role: "user", content: "I want to plan time off." },
+    { role: "assistant", content: "Happy to help. What would you like to know?" },
+    { role: "user", content: process.env.SMOKE_QUESTION ?? "How many days of annual leave do employees get?" },
+  ],
+  maxSteps: 4,
+});
+check(conversed.answer, `answer: ${conversed.answer}`);
+check(conversed.steps.length > 0, `Steps: ${conversed.steps.map((s) => s.type).join(" → ")}; charged ${conversed.charged}, Refund ${conversed.refund?.amount}`);
+await checkOnLedger(conversed);
 
 // 3. Intern asks for a Slice only the employee may read: 403 + HCS rejection, no 402.
 console.log("intern: forbidden Slice");

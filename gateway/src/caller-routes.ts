@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import type { ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
+import type { ChatMessage, ChunkHit, Deps, HederaAccountId, Slice, Tinybars } from "./adapters/types.js";
 import { parseEnsName } from "./ens-name.js";
 import { hederaSignature } from "./hedera-signing.js";
 import { CHUNK_FETCH_PRICE, chunkFetchStep, INFERENCE_PRICE, orchestrate, type Step } from "./orchestrator.js";
@@ -15,6 +15,8 @@ const MAX_K = 50;
 const MAX_QUERY = 1000;
 const MAX_STEPS = 20;
 const DEFAULT_STEPS = 10;
+const MAX_TURNS = 20;
+const MAX_CONVERSATION = 4000;
 const FRESHNESS_NOTE = "as asserted by Owner";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -93,29 +95,36 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   });
 
   // Orchestrated query: metered Steps up to the Capped Quote, unused value refunded on-chain (ADR-0002, ADR-0012).
-  router.post("/v1/query", hederaSignature(deps.mirrorNode, now), async (req: RawBodyRequest, res) => {
+  router.post("/v1/query", hederaSignature(deps.mirrorNode, now), (req: RawBodyRequest, res) => {
     const body = parseQueryRequest(req);
     if (typeof body === "string") return void res.status(400).json({ error: body });
+    return orchestrated(req, res, { resource: "/v1/query", label: "query" }, body);
+  });
+
+  // Direct Inference API: the caller brings the conversation; same loop and rules as /v1/query.
+  router.post("/v1/inference", hederaSignature(deps.mirrorNode, now), (req: RawBodyRequest, res) => {
+    const body = parseInferenceRequest(req);
+    if (typeof body === "string") return void res.status(400).json({ error: body });
+    return orchestrated(req, res, { resource: "/v1/inference", label: "inference" }, body);
+  });
+
+  /** Access Check → Capped Quote → metered loop → settle → Refund → Owner payout → Receipt. */
+  async function orchestrated(req: RawBodyRequest, res: Response, route: { resource: string; label: string }, body: OrchestratedRequest) {
     const account: string = res.locals.account;
     const allowed = await check(res, body.owner, account);
     if (!allowed) return;
 
-    const price = { cap: BigInt(body.maxSteps) * INFERENCE_PRICE, resource: "/v1/query", description: `Context402 query, up to ${body.maxSteps} Steps` };
+    const price = { cap: BigInt(body.maxSteps) * INFERENCE_PRICE, resource: route.resource, description: `Context402 ${route.label}, up to ${body.maxSteps} Steps` };
     const done = await paid(req, res, account, price, (quote) =>
-      orchestrate({
-        inference: deps.inferenceService,
-        sessionId: quote.id,
-        question: body.question,
-        cap: quote.amount,
-        search: allowed.search,
-      }),
+      orchestrate({ inference: deps.inferenceService, sessionId: quote.id, conversation: body.conversation, cap: quote.amount, search: allowed.search }),
     );
     if (!done) return;
     allowed.countPaid();
     const { answer, partial, steps, charged, hits } = done.result;
     const refund = partial ? null : await sendRefund(done.quote, charged);
     const share = await ownerShare(done.quote, charged, hits, allowed);
-    const receipt = await writeReceipt(done.quote, { owner: body.owner, query: body.question, steps, charged, hits, slices: allowed.slices, settlementTx: done.settlementTx, refund, partial, ...share });
+    const query = body.conversation.at(-1)!.content; // the question being answered goes on the Receipt
+    const receipt = await writeReceipt(done.quote, { owner: body.owner, query, steps, charged, hits, slices: allowed.slices, settlementTx: done.settlementTx, refund, partial, ...share });
     res.json({
       answer,
       partial,
@@ -129,7 +138,7 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
       payout: withLink(share.payout),
       receipt,
     });
-  });
+  }
 
   /**
    * The Owner's 50% when an Outside Agent's query read a Published Slice (Members pay from the Owner's
@@ -199,35 +208,71 @@ export function callerRoutes(deps: Deps, now: () => number, opts: { builderAccou
   return router;
 }
 
-function parseOwnerAndText(b: Record<string, unknown>, field: "query" | "question") {
-  const owner = typeof b.owner === "string" ? parseEnsName(b.owner) : null;
-  if (!owner) return "owner must be an ENS name";
-  const text = b[field];
+const parseOwner = (b: Record<string, unknown>) => (typeof b.owner === "string" ? parseEnsName(b.owner) : null);
+
+/** Text that goes on the public Receipt: required, at most MAX_QUERY characters. */
+function checkText(text: unknown, field: string): string | null {
   if (typeof text !== "string" || !text.trim()) return `${field} required`;
-  if (text.length > MAX_QUERY) return `${field} must be at most ${MAX_QUERY} characters`; // it goes on the public Receipt
-  return { owner, text };
+  return text.length > MAX_QUERY ? `${field} must be at most ${MAX_QUERY} characters` : null;
+}
+
+function parseMaxSteps(b: Record<string, unknown>): number | string {
+  const maxSteps = b.maxSteps ?? DEFAULT_STEPS;
+  return Number.isInteger(maxSteps) && (maxSteps as number) >= 1 && (maxSteps as number) <= MAX_STEPS ? (maxSteps as number) : `maxSteps must be 1..${MAX_STEPS}`;
 }
 
 function parseChunksRequest(req: Request) {
   const b = req.body ?? {};
-  const base = parseOwnerAndText(b, "query");
-  if (typeof base === "string") return base;
+  const owner = parseOwner(b);
+  if (!owner) return "owner must be an ENS name";
+  const bad = checkText(b.query, "query");
+  if (bad) return bad;
   const k = b.k ?? 5;
   if (!Number.isInteger(k) || k < 1 || k > MAX_K) return `k must be 1..${MAX_K}`;
   // Slice ids go into the public HCS rejection record, so only well-formed ids, and a bounded number.
   if (b.sliceIds !== undefined && !(Array.isArray(b.sliceIds) && b.sliceIds.length <= MAX_K && b.sliceIds.every((id: unknown) => typeof id === "string" && UUID.test(id)))) {
     return `sliceIds must be at most ${MAX_K} Slice ids`;
   }
-  return { owner: base.owner, query: base.text, k: k as number, sliceIds: b.sliceIds as string[] | undefined };
+  return { owner, query: b.query as string, k: k as number, sliceIds: b.sliceIds as string[] | undefined };
 }
 
-function parseQueryRequest(req: Request) {
+interface OrchestratedRequest {
+  owner: string;
+  /** User/assistant turns ending with a user turn: the question being answered. */
+  conversation: ChatMessage[];
+  maxSteps: number;
+}
+
+function parseQueryRequest(req: Request): OrchestratedRequest | string {
   const b = req.body ?? {};
-  const base = parseOwnerAndText(b, "question");
-  if (typeof base === "string") return base;
-  const maxSteps = b.maxSteps ?? DEFAULT_STEPS;
-  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS) return `maxSteps must be 1..${MAX_STEPS}`;
-  return { owner: base.owner, question: base.text, maxSteps: maxSteps as number };
+  const owner = parseOwner(b);
+  if (!owner) return "owner must be an ENS name";
+  const maxSteps = parseMaxSteps(b);
+  if (typeof maxSteps === "string") return maxSteps;
+  return checkText(b.question, "question") ?? { owner, conversation: [{ role: "user", content: b.question as string }], maxSteps };
+}
+
+/** Caller turns: user/assistant only (the Gateway sets the system turn), ending with a user turn. */
+function parseTurns(m: unknown): ChatMessage[] | string {
+  if (!Array.isArray(m) || m.length === 0 || m.length > MAX_TURNS) return `messages must be 1..${MAX_TURNS} turns`;
+  const turns: ChatMessage[] = [];
+  for (const t of m) {
+    if ((t?.role !== "user" && t?.role !== "assistant") || typeof t.content !== "string" || !t.content.trim()) return "each turn needs role user or assistant and non-empty content";
+    turns.push({ role: t.role, content: t.content });
+  }
+  if (turns.reduce((n, t) => n + t.content.length, 0) > MAX_CONVERSATION) return `messages must be at most ${MAX_CONVERSATION} characters in all`;
+  if (turns.at(-1)!.role !== "user") return "the last turn must be the user's";
+  return checkText(turns.at(-1)!.content, "the last user turn") ?? turns;
+}
+
+function parseInferenceRequest(req: Request): OrchestratedRequest | string {
+  const b = req.body ?? {};
+  const owner = parseOwner(b);
+  if (!owner) return "owner must be an ENS name";
+  const maxSteps = parseMaxSteps(b);
+  if (typeof maxSteps === "string") return maxSteps;
+  const conversation = parseTurns(b.messages);
+  return typeof conversation === "string" ? conversation : { owner, conversation, maxSteps };
 }
 
 /** Adds the HashScan link to a Refund or payout that has a transaction. */

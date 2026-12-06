@@ -208,7 +208,7 @@ export class FakeInferenceService implements InferenceService {
   }
 
   async step(sessionId: string, messages: ChatMessage[], tools: ToolSpec[]) {
-    this.calls.push({ sessionId, messages, tools });
+    this.calls.push({ sessionId, messages: structuredClone(messages), tools }); // as sent, not as the caller later grows it
     return this.script.shift() ?? { message: "fake answer" };
   }
 }

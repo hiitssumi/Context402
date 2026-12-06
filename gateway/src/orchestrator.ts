@@ -42,15 +42,14 @@ export async function orchestrate(o: {
   inference: InferenceService;
   /** The Query's id, used as the inference session. */
   sessionId: string;
-  question: string;
+  /** The caller's turns (user/assistant), ending with a user turn. */
+  conversation: ChatMessage[];
   cap: Tinybars;
   /** A Chunk fetch, already restricted to Slices the caller may read. */
   search: (query: string, k: number) => Promise<ChunkHit[]>;
 }): Promise<Outcome> {
-  const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM },
-    { role: "user", content: o.question },
-  ];
+  const messages: ChatMessage[] = [{ role: "system", content: SYSTEM }, ...o.conversation];
+  const question = o.conversation.at(-1)!.content;
   const steps: Step[] = [];
   const hits: ChunkHit[] = [];
   let charged = 0n;
@@ -65,7 +64,7 @@ export async function orchestrate(o: {
 
     if (charged + CHUNK_FETCH_PRICE > o.cap) return partial();
     const call = result.toolCall;
-    const query = typeof call.arguments.query === "string" && call.arguments.query.trim() ? call.arguments.query.slice(0, MAX_TOOL_QUERY) : o.question;
+    const query = typeof call.arguments.query === "string" && call.arguments.query.trim() ? call.arguments.query.slice(0, MAX_TOOL_QUERY) : question;
     const k = Number.isInteger(call.arguments.k) ? Math.min(Math.max(call.arguments.k as number, 1), MAX_TOOL_K) : DEFAULT_K;
     const found = await o.search(query, k);
     charged += CHUNK_FETCH_PRICE;
