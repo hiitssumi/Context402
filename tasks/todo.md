@@ -39,3 +39,13 @@ Seams: Go internal API (real Postgres), Gateway public API (fakes).
 - ADR-0004 (EIP-191 signed Owner requests with explicit `x-c402-address`), ADR-0005 (Chunk svc owns Slice storage).
 - Embeddings: `hash` provider only (Q33 open). Search with hash = lexical match.
 - Deferred: shared Go HTTP helpers (move when Inference needs them, #8); zod; pgvector-go binary codec; clearing sourceUpdatedAt.
+
+## Q33 embeddings via OpenCode Go (branch `q33-opencode-embeddings`)
+
+- [x] Read OpenCode Go docs (endpoints, auth, terms)
+- [x] Go seam tests: OpenAI-compatible embedder through `/internal/slices` + search; upstream failure → 502; config validation
+- [x] `opencode` provider (batched, index-ordered, dim-checked), hash → 1536 dims
+- [x] Migration 0002: `vector(1536)` + HNSW cosine index
+- [x] ADR-0006
+- [x] Live: real Go embeddings → local Postgres and Neon branch `verify-q33-embeddings`
+- [ ] code-review, simplify, PR, merge

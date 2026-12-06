@@ -34,7 +34,16 @@ func TestApplyMigratesFreshDatabaseIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("embedding column: %v", err)
 	}
-	if embeddingType != "vector" {
-		t.Errorf("chunks.embedding type = %q, want vector", embeddingType)
+	if embeddingType != "vector(1536)" {
+		t.Errorf("chunks.embedding type = %q, want vector(1536)", embeddingType)
+	}
+
+	var hnsw bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes
+		WHERE tablename = 'chunks' AND indexdef LIKE '%USING hnsw (embedding vector_cosine_ops)%')`).Scan(&hnsw); err != nil {
+		t.Fatal(err)
+	}
+	if !hnsw {
+		t.Error("no HNSW cosine index on chunks.embedding")
 	}
 }

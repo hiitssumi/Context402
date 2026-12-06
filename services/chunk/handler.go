@@ -110,7 +110,7 @@ func (s *service) createSlice(w http.ResponseWriter, r *http.Request) {
 
 	vectors, err := s.embed.Embed(r.Context(), chunks)
 	if err != nil {
-		serverError(w, "embed", err)
+		embedError(w, err)
 		return
 	}
 
@@ -227,7 +227,7 @@ func (s *service) search(w http.ResponseWriter, r *http.Request) {
 	}
 	vectors, err := s.embed.Embed(r.Context(), []string{req.Query})
 	if err != nil {
-		serverError(w, "embed", err)
+		embedError(w, err)
 		return
 	}
 	// Access is decided per Slice: only Chunks of the given Slices are ever considered.
@@ -323,6 +323,16 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("content-type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v) //nolint:errcheck // client gone is not actionable
+}
+
+// embedError reports a failed embedding: 502 if the external provider failed, else 500.
+func embedError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrProvider) {
+		log.Printf("chunk: embed: %v", err)
+		http.Error(w, "embeddings provider unavailable", http.StatusBadGateway)
+		return
+	}
+	serverError(w, "embed", err)
 }
 
 func serverError(w http.ResponseWriter, what string, err error) {
