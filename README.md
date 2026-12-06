@@ -120,7 +120,7 @@ What **is** metered: each inference call (`0.05 ℏ`) and each Chunk fetch (`0.0
 
 ## API reference
 
-Caller routes use the Hedera signature headers `x-c402-account`, `x-c402-ts`, `x-c402-sig` over `METHOD|path|sha256hex(body)|ts` (±60s). Owner routes use `x-c402-address`, `x-c402-ts`, `x-c402-sig` (EIP-191, same canonical string); the signer must be the current owner of the ENS name. Paid caller routes return `402` with a `PAYMENT-REQUIRED` header first; the paid retry carries `PAYMENT-SIGNATURE` and must repeat the signed request byte for byte.
+Caller routes use the Hedera signature headers `x-c402-account`, `x-c402-ts`, `x-c402-sig` over `METHOD|path|sha256hex(body)|ts` (±60s). Owner routes use `x-c402-address`, `x-c402-ts`, `x-c402-sig` (EIP-191, same canonical string); the signer must be the current owner of the ENS name. Paid caller routes return `402` with a `PAYMENT-REQUIRED` header first; the paid retry carries `PAYMENT-SIGNATURE` and must repeat the signed request byte for byte. Only the Owner routes (`/v1/owners/...`, `/v1/slices/...`) send CORS headers, so the browser dashboard can call them; paid routes and `/ledger` stay origin-free.
 
 | Method | Path | Auth | Request | Response |
 |---|---|---|---|---|
@@ -131,6 +131,7 @@ Caller routes use the Hedera signature headers `x-c402-account`, `x-c402-ts`, `x
 | `POST` | `/v1/inference` | caller signature + payment | `{owner, messages (1–20 user/assistant turns, ≤4,000 chars, last turn user), maxSteps?}` | same shape as `/v1/query` |
 | `GET` | `/v1/ledger` | none | — | `{gatewayAccount, topicId, totals:{qualifyingRevenue,nonQualifyingRevenue,refunds,payouts,networkFees}, rows}`; `503` if not configured |
 | `GET` | `/ledger` | none | — | HTML rendered by the Gateway of the same ledger |
+| `GET` | `/v1/owners/:ens/slices` | Owner wallet signature | — | `{slices:[{id,title,tags,visibility,source,sourceUrl,sourceUpdatedAt,demo}]}` (Private and Published) |
 | `POST` | `/v1/owners/:ens/slices` | Owner signature | `{title, text XOR pdf (base64), tags?, visibility?, sourceUpdatedAt?, demo?}` | `201 {slice, chunks}` |
 | `PATCH` | `/v1/slices/:id` | Owner signature | `{tags?, visibility?, sourceUpdatedAt?}` | updated Slice |
 | `PUT` | `/v1/owners/:ens/notion` | Owner signature | `{token}` | `204`; the token is checked with Notion and stored sealed, never returned |
@@ -141,6 +142,30 @@ Caller routes use the Hedera signature headers `x-c402-account`, `x-c402-ts`, `x
 Error meanings: `400` invalid input, `401` missing/stale/bad signature, `403` Access Check rejection (with an HCS record when HCS is reachable), `404` unknown Slice, `413` body over 5 MB, `502` an upstream service or provider failed, `503` health degraded or ledger not configured. A failed `/v1/query` or `/v1/inference` loop settles nothing.
 
 The Receipt is written to HCS with `type: "receipt"` and includes `quoteId`, `owner`, `account`, `query`, `steps`, `price`, `charged`, `refund`, `partial`, `payout`, `qualifying`, `freshness` and `settlementTx`. Rejections use `type: "rejection"` with the Owner, account, Role, Slice ids and reason.
+
+## Owner dashboard (`web/`)
+
+A Vite + React + TypeScript single-page app. It calls the Gateway's public HTTP API directly and signs every Owner request with the connected wallet, so there is no Context402 session, cookie or backend-for-frontend (ADR-0017).
+
+What it does today (part 1):
+
+- Connect an injected Sepolia wallet (MetaMask) and enter the ENS name that wallet holds.
+- List all of the Owner's Slices, Private and Published (`GET /v1/owners/:ens/slices`).
+- Paste upload a Slice: title, tags, visibility, optional source date, text (`POST /v1/owners/:ens/slices`).
+- Edit tags, visibility and source date inline (`PATCH /v1/slices/:id`).
+
+Roles/Members editing, ENS writes and onboarding are not built yet.
+
+Run it with the Gateway up:
+
+```sh
+cd web
+cp .env.example .env     # VITE_GATEWAY_URL, default http://localhost:8080
+npm install
+npm run dev
+```
+
+`npm run typecheck`, `npm test` and `npm run build` are the CI checks. The Gateway must allow the SPA's origin on the Owner routes via `CORS_ORIGIN` (default `*`).
 
 ## Setup
 
@@ -160,7 +185,8 @@ Copy each example and fill it in. The Gateway and Go services read process envir
 
 | Package | Example | Notes |
 |---|---|---|
-| Gateway | [`gateway/.env.example`](gateway/.env.example) | `GATEWAY_ACCOUNT_ID`, `GATEWAY_PRIVATE_KEY`, `HCS_TOPIC_ID`, `SECRETS_KEY`, `INTERNAL_SECRET`, `SEPOLIA_RPC_URL`, `CHUNK_SVC_URL`, `INFERENCE_SVC_URL`, `FACILITATOR_URL`, `BUILDER_ACCOUNTS` |
+| Gateway | [`gateway/.env.example`](gateway/.env.example) | `GATEWAY_ACCOUNT_ID`, `GATEWAY_PRIVATE_KEY`, `HCS_TOPIC_ID`, `SECRETS_KEY`, `INTERNAL_SECRET`, `SEPOLIA_RPC_URL`, `CHUNK_SVC_URL`, `INFERENCE_SVC_URL`, `FACILITATOR_URL`, `BUILDER_ACCOUNTS`, `CORS_ORIGIN` |
+| Owner dashboard | [`web/.env.example`](web/.env.example) | `VITE_GATEWAY_URL` (default `http://localhost:8080`) |
 | Go services | [`services/.env.example`](services/.env.example) | `DATABASE_URL`, `INTERNAL_SECRET`, `EMBEDDINGS_PROVIDER`, `EMBEDDINGS_API_KEY`, `INFERENCE_API_KEY`; models and base URLs are optional |
 | Chain scripts | [`chain/.env.example`](chain/.env.example) | `ENS_ROOT`, `SEPOLIA_RPC_URL`, `SEPOLIA_PRIVATE_KEY` or `SEPOLIA_KEY_FILE`, `PUBLIC_BASE_URL`, `DEMO_*_ACCOUNT`, `HEDERA_OPERATOR_*` |
 
@@ -206,6 +232,9 @@ Check `curl http://localhost:8080/health`.
 # Gateway (fakes; no network)
 cd gateway && npm ci && npm run typecheck && npm test
 
+# Owner dashboard (signing, API mapping; no network)
+cd web && npm ci && npm run typecheck && npm test && npm run build
+
 # Chain scripts (fake reader; no network)
 cd chain && npm ci && npm run typecheck && npm test
 
@@ -215,7 +244,7 @@ TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/c402?sslmode=disa
 test -z "$(gofmt -l .)" && go vet ./...
 ```
 
-CI runs the same three suites, with a `pgvector/pgvector:pg17` service for the Go tests: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+CI runs the same suites, with a `pgvector/pgvector:pg17` service for the Go tests: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ### Testnet smoke and chain scripts
 
@@ -268,6 +297,8 @@ services/                 Go module
   migrations/             Postgres schema (owners, slices, chunks, quotes, receipts, rejections)
   internal/               shared secret, HTTP JSON, test database helpers
 chain/                    ENSv2 publish/read-back scripts, Hedera demo accounts
+web/                      Owner dashboard SPA: Vite + React + TypeScript, signed by the
+                          Owner wallet, calls the Gateway directly (ADR-0017)
 docs/adr/                 architecture decision records
 docs/agents/              agent instructions for this repo
 tasks/                    build log and lessons
@@ -276,7 +307,7 @@ context402-agent-interview-brief.md  interview prompt and hard constraints
 GLOSSARY.md               domain vocabulary
 ```
 
-The planned `web/`, `mcp/` and `seed/` packages from the plan are not in this checkout; this repository currently contains the Gateway, the Go services and the chain scripts.
+The `seed/` package from the plan is not in this checkout.
 
 ## ADRs
 
@@ -297,6 +328,7 @@ The planned `web/`, `mcp/` and `seed/` packages from the plan are not in this ch
 | [0013](docs/adr/0013-owner-payouts-and-qualifying-revenue.md) | Owner payouts and Qualifying Revenue flags. |
 | [0014](docs/adr/0014-query-quota-per-member-per-day.md) | Query Quota per Member per UTC day, counted on settlement. |
 | [0015](docs/adr/0015-ledger-from-hcs-receipts-and-mirror-node.md) | Ledger from HCS Receipts joined to the mirror node. |
+| [0017](docs/adr/0017-owner-dashboard-web-app.md) | The Owner dashboard is an SPA that calls the Gateway directly, signed by the Owner wallet. |
 
 ## Status and limits
 
@@ -307,4 +339,4 @@ The planned `web/`, `mcp/` and `seed/` packages from the plan are not in this ch
 - **Deploy pending.** No public Gateway URL is recorded in this repository; the chain config defaults `agent-endpoint[web]` to the placeholder `https://context402.example`. The live test root is `demo.c402test.eth`; the real `demo.context402.eth` still has placeholder `0.0.0` Hedera accounts until its wallet re-runs `publish:sepolia` with `.env.demo`.
 - **No Qualifying Revenue yet.** The demo payers are builder-funded, so the ledger shows every payment as non-qualifying. It says so.
 - **Import coverage.** Paste, PDF, Notion and Drive are implemented; the Notion and Drive paths were not all live-tested with real third-party accounts (see `tasks/todo.md`).
-- **No web dashboard or MCP server in this checkout.** The Gateway HTTP API and the chain scripts are what is here.
+- **Dashboard is part 1.** `web/` connects a wallet, lists Slices, uploads by paste and edits tags/visibility/source date. Roles/Members editing, ENS writes and onboarding are not built yet.
