@@ -247,3 +247,21 @@ x402 v2 via Blocky402 testnet (`https://api.testnet.blocky402.com`, fee payer fr
 - Tests: 161 Gateway (8 ledger, 2 mirror contract); ledger tests mutation-checked.
 - Review fixes: settlement counted once + must be paid by the Receipt's payer; Refund/payout amounts verified against the Gateway's debit; revenue = price − sent Refund; malformed Receipts skipped; qualifying checks in parallel per payer; failed build never wipes a newer cache entry; `hashscan` in its own module.
 - Skipped: per-row links for network fees, receipts table (later), ledger paging beyond 100 messages.
+
+## #17 MCP server (branch `ticket/17-mcp-server`)
+
+Seam: tool handlers against a local `node:http` fake Gateway + fake ENS lookup (no network, no x402, no HBAR).
+
+- [x] `mcp/` package (ESM): `@modelcontextprotocol/sdk` 1.32.2 (published 2026-10-23), viem 2.58.10, x402 2.32.0, Hedera SDKs; `start` / `test` / `typecheck`
+- [x] Tests first: `agent-endpoint[mcp]` discovery (+ missing-record error), signatures verify with the account's public key over ADR-0004's canonical string, catalog mapping, 402 → pay → identical body retry, quote above `MAX_QUOTE_HBAR` refused, 403 reason + HashScan link with no payment, Receipt decode + HashScan link, config parsing
+- [x] Core logic in plain functions with injected base URL, ENS lookup, signer, payer, fetch and clock; `src/server.ts` only wires the three MCP tools over stdio
+- [x] Real payer: `x402HTTPClient` + `ExactHederaScheme` from the Budget Wallet, same approach as `gateway/scripts/smoke-testnet.ts`
+- [x] ADR-0016 (local stdio, key stays local, ENS discovery, quote ceiling), `mcp/README.md` (Claude Desktop/Code config with placeholders), CI `mcp` job
+- [x] `npm run typecheck` + 14 tests green in `mcp/`; Gateway 161 still green; stdio boot lists all three tools
+
+### Review (#17)
+- All 3 ACs met: tools `list_slices`, `query_context`, `get_receipt`; every Gateway request signed with the Budget Wallet and its 402 Capped Quote paid from it (refused above `MAX_QUOTE_HBAR`); the Gateway origin comes only from the Owner's `agent-endpoint[mcp]` record (or the local-dev `GATEWAY_URL`).
+- Tests: 14 MCP tests over a fake Gateway (no network); real key generated per test, requests verified with its public key. Gateway suite unaffected (161).
+- Verified: a real MCP client over stdio lists `["list_slices","query_context","get_receipt"]`.
+- Not live-tested against Sepolia/testnet (no funded Member key in this session); the real x402 payer path mirrors the passing smoke script's code.
+- Open: Owner ENS records currently advertise the root `context402.eth`; an Owner needs `agent-endpoint[mcp]` under its own name for the server to start.
